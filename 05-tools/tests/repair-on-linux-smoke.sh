@@ -10,6 +10,10 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
+# 否定型正则断言依赖 GNU grep（ugrep 对组内 ^ 交替整体失配 → 静默恒真，2026-11-25 实证）
+grep --version 2>/dev/null | head -n1 | grep -q 'GNU grep' \
+  || { echo "✗ 需要 GNU grep 运行本冒烟（ugrep 等会让否定型正则检查静默失效）"; exit 1; }
+
 LAUNCHER="$PWD/build/maker/repair-on-linux.sh"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  [PASS] %s\n' "$1"; }
@@ -240,6 +244,28 @@ U="$(mk_usb)"; printf 'k-x\n' > "$U/config/auth_token"; put_engine "$U"
 env -u TMPDIR bash -c "printf '%b' '1\\n\\n0\\n\\n' | PATH='$MOCK:$PATH' bash '$U/repair-on-linux.sh' >/dev/null 2>&1" && ok 'S21b TMPDIR 未设时正常跑通' || bad 'S21b TMPDIR 未设'
 POST_RESIDUE="$(ls -d "${TMPDIR:-/tmp}"/ai-repair.* 2>/dev/null | sort)"
 if [ "$PRE_RESIDUE" = "$POST_RESIDUE" ]; then ok 'S21d 无 /tmp/ai-repair.* 残留'; else bad "S21d 有残留: $(printf '%s' "$POST_RESIDUE" | tr '\n' ' ')"; fi
+
+echo '== 9. UI 适配层 =='
+# U-T1: UI 块标记存在且版本钉住
+grep -q '>>> UI-BLOCK-SH v1 >>>' "$LAUNCHER" && ok 'U-T1 UI 块存在' || bad 'U-T1 缺 UI-BLOCK-SH v1'
+# U-T2: LANG=C 且无 UTF-8 locale 可用 → 降级英文
+MOCKLOCALE="$(mktemp -d)"; printf '#!/bin/sh\nexit 1\n' > "$MOCKLOCALE/locale"; chmod +x "$MOCKLOCALE/locale"
+UOUT="$(PATH="$MOCKLOCALE:/usr/bin:/bin" LANG=C LC_ALL=C AI_REPAIR_ASK_STDIN=1 bash "$LAUNCHER" --help 2>/dev/null)"
+case "$UOUT" in *Usage*) ok 'U-T2 LANG=C 降级英文' ;; *) bad 'U-T2 未降级英文' ;; esac
+# U-T3: 同条件输出全 ASCII（GBK 终端安全）
+if printf '%s' "$UOUT" | LC_ALL=C grep -qP '[^\x00-\x7F]'; then bad 'U-T3 en 模式输出含非 ASCII'; else ok 'U-T3 en 模式全 ASCII'; fi
+# U-T4: 管道模式无 ANSI（curl|bash 场景）
+UOUT2="$(AI_REPAIR_ASK_STDIN=1 bash "$LAUNCHER" --help 2>/dev/null)"
+case "$UOUT2" in *"$(printf '\033')"*) bad 'U-T4 管道模式含 ANSI' ;; *) ok 'U-T4 管道模式无 ANSI' ;; esac
+# U-T5: 颜色能力门（块级直测）：pty 下有颜色、pty+NO_COLOR 下无颜色
+UBLK="$(mktemp)"
+sed -n '/>>> UI-BLOCK-SH v1 >>>/,/<<< UI-BLOCK-SH <<</p' "$LAUNCHER" > "$UBLK"
+sed -n '/# >>> 消息表 >>>/,/# <<< 消息表 <<</p' "$LAUNCHER" >> "$UBLK"
+U_TTY="$(script -qec "bash -c '. \"$UBLK\"; warn x'" /dev/null 2>/dev/null || true)"
+U_NOC="$(NO_COLOR=1 script -qec "bash -c '. \"$UBLK\"; warn x'" /dev/null 2>/dev/null || true)"
+case "$U_TTY" in *"$(printf '\033')"*) ok 'U-T5a pty 下有颜色' ;; *) bad 'U-T5a pty 下无颜色' ;; esac
+case "$U_NOC" in *"$(printf '\033')"*) bad 'U-T5b NO_COLOR 仍含 ANSI' ;; *) ok 'U-T5b NO_COLOR 无 ANSI' ;; esac
+rm -rf "$MOCKLOCALE" "$UBLK"
 
 # ---------------- 清理与汇总 ----------------
 rm -rf -- "${TMPDIR:-/tmp}"/fakeusb.* "$MOCK" "${MOCK2:-}" "${BARE:-}" 2>/dev/null

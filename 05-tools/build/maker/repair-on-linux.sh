@@ -28,10 +28,33 @@ GCS_BASE="https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8df
 READONLY_PROMPT='【只读诊断模式】你处于只读诊断模式：禁止执行任何写操作（不改系统配置、不删改文件、不停启用服务/驱动），只允许收集信息、诊断并给出文字建议。'
 
 # ---------------- 输出工具 ----------------
-step() { printf '\n\033[36m==> %s\033[0m\n' "$1"; }
-ok()   { printf '    \033[32m[OK] %s\033[0m\n' "$1"; }
-warn() { printf '    \033[33m[警告] %s\033[0m\n' "$1"; }
-fail() { printf '\n\033[31m[失败] %s\033[0m\n' "$1"; }
+# >>> UI-BLOCK-SH v1 >>>
+# 宿主端 UI 适配层（跨脚本逐字节一致，smoke 断言；改块必同步所有宿主脚本）
+# 兼容：bash 3.2+ / POSIX sh（禁关联数组、禁 $'…'）
+if [ -z "${AI_REPAIR_LANG:-}" ]; then
+  case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+    *[Uu][Tt][Ff]*8*) AI_REPAIR_LANG=zh ;;
+    *) if ls /lib/ld-musl-* >/dev/null 2>&1; then
+         AI_REPAIR_LANG=zh    # musl 无 locale 命令，终端恒 UTF-8
+       elif locale -a 2>/dev/null | grep -qiE '^C\.UTF-?8$'; then
+         LC_ALL=C.UTF-8; export LC_ALL; AI_REPAIR_LANG=zh
+       elif locale -a 2>/dev/null | grep -qiE '^UTF-8$'; then
+         LC_ALL=UTF-8; export LC_ALL; AI_REPAIR_LANG=zh    # macOS/BSD 裸名
+       else AI_REPAIR_LANG=en; fi ;;
+  esac
+fi
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "$(tput colors 2>/dev/null || echo 0)" -ge 8 ] 2>/dev/null; then
+  C_RED="$(printf '\033[31m')"; C_GREEN="$(printf '\033[32m')"
+  C_YELLOW="$(printf '\033[33m')"; C_CYAN="$(printf '\033[36m')"; C_OFF="$(printf '\033[0m')"
+else
+  C_RED=''; C_GREEN=''; C_YELLOW=''; C_CYAN=''; C_OFF=''
+fi
+step() { printf '\n%s==> %s%s\n' "$C_CYAN" "$1" "$C_OFF"; }
+ok()   { printf '    %s[OK] %s%s\n' "$C_GREEN" "$1" "$C_OFF"; }
+warn() { printf '    %s[%s] %s%s\n' "$C_YELLOW" "$(msg lbl_warn)" "$1" "$C_OFF"; }
+fail() { printf '\n%s[%s] %s%s\n' "$C_RED" "$(msg lbl_fail)" "$1" "$C_OFF"; }
+msg() { if [ "$AI_REPAIR_LANG" = en ]; then _msg_en "$1"; else _msg_zh "$1"; fi; }
+# <<< UI-BLOCK-SH <<<
 ask() {  # 交互读取：stdin 是终端（正常U盘运行）直读；非终端且 /dev/tty 可用（curl|bash 单跑，
     # stdin 是脚本管道，裸 read 会吞脚本行）绑终端；其余（测试管道喂答案 / AI_REPAIR_ASK_STDIN=1）回落 stdin
     if [ "${AI_REPAIR_ASK_STDIN:-0}" != 1 ] && [ ! -t 0 ] && builtin read "$@" < /dev/tty 2>/dev/null; then
@@ -39,17 +62,37 @@ ask() {  # 交互读取：stdin 是终端（正常U盘运行）直读；非终�
     fi
     builtin read "$@"
 }
-pause() { local _=''; printf '按回车键继续... '; ask -r _ || true; printf '\n'; }
+pause() { local _=''; printf '%s' "$(msg tip_pause)"; ask -r _ || true; printf '\n'; }
 die() {
     fail "$1"
-    [ -n "${2:-}" ] && printf '\033[33m建议: %s\033[0m\n' "$2"
+    [ -n "${2:-}" ] && printf '%s%s: %s%s\n' "$C_YELLOW" "$(msg tip_advice)" "$2" "$C_OFF"
     pause
     exit 1
 }
 
+# >>> 消息表 >>>
+_msg_zh() { case "$1" in
+  lbl_warn) printf '警告' ;;
+  lbl_fail) printf '失败' ;;
+  tip_pause) printf '按回车键继续... ' ;;
+  tip_advice) printf '建议' ;;
+  usage) printf '用法: bash repair-on-linux.sh [--repair]' ;;
+  menu_pick) printf '请输入编号: ' ;;
+  *) printf '%s' "$1" ;;
+esac; }
+_msg_en() { case "$1" in
+  lbl_warn) printf 'WARN' ;;
+  lbl_fail) printf 'FAIL' ;;
+  tip_pause) printf 'Press Enter to continue... ' ;;
+  tip_advice) printf 'Advice' ;;
+  usage) printf 'Usage: bash repair-on-linux.sh [--repair]' ;;
+  menu_pick) printf 'Enter number: ' ;;
+  *) printf '%s' "$1" ;;
+esac; }
+# <<< 消息表 <<<
+
 usage() {
-    sed -n '2,22p' "$SCRIPT_PATH" 2>/dev/null || true
-    printf '\n用法: bash repair-on-linux.sh [--repair]\n'
+    printf '%s\n' "$(msg usage)"
 }
 
 # ---------------- 参数 ----------------
