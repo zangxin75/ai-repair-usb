@@ -129,6 +129,11 @@ _msg_zh() { case "$1" in
   ask_space_continue) printf '%s' '输入 C 继续（空间不足风险自负）/ 其他任意键退出: ' ;;
   ask_replug) printf '%s' '插好 U盘 后按回车继续: ' ;;
   warn_nonce) printf '%s' '未找到制作中的那只U盘（nonce 不匹配）。请确认插回原盘，或换 USB 口重插。' ;;
+  up_warn) printf '%s' '检测到已制作的本项目U盘：' ;;
+  up_next) printf '%s' '  接下来想做什么？' ;;
+  up_1) printf '%s' '    [1] 无损升级（推荐）—— 脚本/引擎/系统/引导更新；文件凭证全保留' ;;
+  up_2) printf '%s' '    [2] 重新制作 —— 清空重做（走完整流程，含各组件重新勾选）' ;;
+  up_3) printf '%s' '    [3] 退出 —— 我其实是想修电脑（U盘根目录运行 bash repair-on-linux.sh）' ;;
   ask_token_cfg) printf '%s' '是否现在配置 AI 服务（免费，只需邮箱验证）？(y/N): ' ;;
   ask_email2) printf '%s' '请输入邮箱: ' ;;
   ask_code2) printf '%s' '请输入邮箱收到的 6 位验证码: ' ;;
@@ -189,6 +194,11 @@ _msg_en() { case "$1" in
   tip_usage1) printf '%s' 'Usage: plug the USB into the PC to repair, then reboot;' ;;
   tip_usage2) printf '%s' '  press the boot-menu key (F12/F9/Esc) and pick USB boot.' ;;
   tip_debian) printf '%s' 'Debian 12 netinst bundled: pick Install Debian 12 in the boot menu' ;;
+  up_warn) printf '%s' 'Detected an already-made AI-repair USB:' ;;
+  up_next) printf '%s' '  What next?' ;;
+  up_1) printf '%s' '      [1] Lossless upgrade (recommended): scripts/engine/loader; files kept' ;;
+  up_2) printf '%s' '      [2] Remake - wipe and rebuild (full flow, re-pick components)' ;;
+  up_3) printf '%s' '      [3] Exit - I want to repair instead: run the launcher in USB root' ;;
   mkr_title) printf '%s' '  AI Repair USB One-Click Maker (Linux)' ;;
   mkr_ver) printf '%s' '  Script version: %s' ;;
   mkr_site) printf '%s' '  Official site: https://tokeneff.com/usb' ;;
@@ -259,15 +269,12 @@ fi
 UPGRADE_MODE=0; UPGRADE_ROOT=""
 if [ -n "$AUDIT_USBS" ]; then
     mapfile -t _AUDIT_ROOTS <<<"$AUDIT_USBS"
-    c_warn "检测到已制作的本项目U盘："
+    c_warn "$(msg up_warn)"
     printf '%s\n' "$AUDIT_USBS" | sed 's/^/      · /'
-    cat <<'AUDIT_MENU'
-
-    接下来想做什么？
-      [1] 无损升级（推荐）—— 更新脚本/AI引擎/维修系统/Ventoy引导；凭证、配置、盘中文件全保留
-      [2] 重新制作 —— 清空重做（走完整流程，含各组件重新勾选）
-      [3] 退出 —— 我其实是想修电脑（Linux 在U盘上运行 bash repair-on-linux.sh；Windows 双击 repair-on-windows.bat）
-AUDIT_MENU
+    printf '\n%s\n' "$(msg up_next)"
+    printf '%s\n' "$(msg up_1)"
+    printf '%s\n' "$(msg up_2)"
+    printf '%s\n' "$(msg up_3)"
     _CHOICE=""
     ask -rp "$(msg ask_upgrade_choice)" _CHOICE || true
     case "${_CHOICE:-1}" in

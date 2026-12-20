@@ -362,8 +362,8 @@ if [ "$REPAIR_MODE" -eq 0 ] && ! audit_is_project_root "$USB_ROOT"; then
     if [ -n "$_found" ]; then
         printf "$(msg tip_found_usb)" "$_found"
     else
-        printf '%s' "$(msg tip_make_usb)"
-        printf '%s' "$(msg tip_repair_pc)"
+        printf "$(msg tip_make_usb)"
+        printf "$(msg tip_repair_pc)"
     fi
     pause
     exit 1
@@ -696,7 +696,7 @@ query_balance() {
 
 email_verify() { # → 0=已验证 1=未完成（不阻断，调用方警告）
     step "$(msg step_verify)"
-    printf '%s' "$(msg tip_verify_email)"
+    printf "$(msg tip_verify_email)"
     local email code verify_url
     IFS= ask -rp "$(msg ask_email)" email || email=""
     email="$(printf '%s' "$email" | tr -d '[:space:]')"

@@ -1208,7 +1208,7 @@ while ($true) {
                 Write-Warn (Msg 'warn_exhausted_office')
                 Show-UpgradeHint
             } else {
-                if ($lowBalance) { Write-Warn "本周额度已不足 10%（剩余 $remaining token），请合理安排使用。" }
+                if ($lowBalance) { Write-Warn ((Msg 'warn_low_gate') -f $remaining) }
                 # 0.4.7 使用关系定稿：办公助理推荐 Pi（已装则直启，注入 office 人格），
                 # 未装回落 Claude；维修/编码仍以 Claude 为主力
                 if ($Script:PiInstalled -and (Test-Path (Join-Path $Script:UsbRoot 'bin\node\node.exe'))) {
@@ -1227,12 +1227,12 @@ while ($true) {
         '4' {
             if ($Script:CodexInstalled) { Start-CodexSession }
             elseif ($Script:CodexDeclined) { Write-Warn (Msg 'warn_no_codex') }
-            else { Write-Warn '输入无效。' }
+            else { Write-Warn (Msg 'warn_invalid') }
         }
         '5' {
             if ($Script:OpenclawInstalled) { Start-NodeAgentSession -Name 'openclaw' }
             elseif ($Script:OpenclawDeclined) { Write-Warn (Msg 'warn_no_openclaw') }
-            else { Write-Warn '输入无效。' }
+            else { Write-Warn (Msg 'warn_invalid') }
         }
         '6' {
             # 0.5.2 编码模式：主力编码 Claude（重编码/工程级）；闸门同办公模式（用尽拦截，低余额提醒）
@@ -1240,7 +1240,7 @@ while ($true) {
                 Write-Warn (Msg 'warn_exhausted_code')
                 Show-UpgradeHint
             } else {
-                if ($lowBalance) { Write-Warn "本周额度已不足 10%（剩余 $remaining token），请合理安排使用。" }
+                if ($lowBalance) { Write-Warn ((Msg 'warn_low_gate') -f $remaining) }
                 Start-ClaudeSession -Mode 'code'
             }
         }

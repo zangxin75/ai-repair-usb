@@ -22,7 +22,7 @@
 | 场景三 Linux 启动器方案 | [04-design/技术方案_AI电脑维修U盘_场景三Linux在线维修启动器_20261120.md](../04-design/技术方案_AI电脑维修U盘_场景三Linux在线维修启动器_20261120.md) | **V1.0 定稿**（critic 三轮审计 6.5 → 7.5 → **8.5 ACCEPT**；精简版仅 Claude 引擎，便携优先+在线兜底；顺带修复制作器 win32 checksum 多行 manifest 匹配失效活 bug） |
 | 离线联网方案（Live 先联网） | [04-design/技术方案_AI电脑维修U盘_离线联网_20261220.md](../04-design/技术方案_AI电脑维修U盘_离线联网_20261220.md) | **V1.3 定稿**（critic 两轮：V1.1 7.0 REVISE → V1.2 闭环 1 严重+7 一般 → delta 复审 **8.5 ACCEPT**；backports 内核 6.12 + 数据分区离线固件库 + net-wizard 中文配网向导 + WiFi 密码持久化，N1~N4 四阶段） |
 | 宿主端 UI 适配方案 | [04-design/技术方案_AI电脑维修U盘_宿主端UI适配_20261220.md](../04-design/技术方案_AI电脑维修U盘_宿主端UI适配_20261220.md) | **V1.2 定稿**（critic 两轮：V1.0 8.0 REVISE → V1.1 闭环 3 一般+6 建议 → delta 复审 **8.5 ACCEPT**；治 Linux 无中文 locale 乱码 + Windows 编码/宽度错位：编码自举 + zh/en 消息表 + 宽度纪律 + ANSI 检测，U1~U4 四阶段） |
-| 宿主端 UI 适配实施计划 | [05-tools/实施计划_AI电脑维修U盘_宿主端UI适配_20261220.md](../05-tools/实施计划_AI电脑维修U盘_宿主端UI适配_20261220.md) | **V1.2 定稿**（critic 两轮：7.5 REVISE → 8.5 ACCEPT；9 任务映射 U1~U4：UI 块/消息表/宽度扫描/ps1 静态断言/发布；表格式契约与解析互锁） |
+| 宿主端 UI 适配实施计划 | [05-tools/实施计划_AI电脑维修U盘_宿主端UI适配_20261220.md](../05-tools/实施计划_AI电脑维修U盘_宿主端UI适配_20261220.md) | **V1.2 定稿，T1-T9 实施完毕**（critic 两轮：7.5 REVISE → 8.5 ACCEPT；冒烟 65/65+57/57；版本：启动器 0.6.0/Linux 0.3.0/制作器 1.8.0，manifest 1.2.0；远端发布待执行） |
 
 ## 进度跟踪
 

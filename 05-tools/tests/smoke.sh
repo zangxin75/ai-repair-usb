@@ -584,6 +584,16 @@ rm -f "$WF"
 ui_width_scan "$MAKER/repair-on-linux.sh" && ok "repair-on-linux.sh 无未入表中文" || bad "repair-on-linux.sh 有未入表中文"
 # 注：ps1 不挂零 CJK 闸门——Windows 控制台经编码自举可渲染中文，en 降级非必需；
 #     ps1 侧闸门 = BOM + UI 块 + 键对齐 + 表值宽度（见 ps1 UI 静态断言节）
+# 调用方渲染检查：表值含 \n 的键，调用方不得用 printf '%s' 包裹（\n 不解释，会字面输出——0.3.0 回归实证）
+python3 - "$MAKER/repair-on-linux.sh" <<'EOF' && ok "含换行表键调用方渲染正确" || bad "含换行表键被 printf '%s' 误包"
+import re,sys
+t=open(sys.argv[1],encoding='utf-8').read()
+tbl=re.search(r'# >>> 消息表 >>>\n(.*?)# <<< 消息表 <<<',t,re.S).group(1)
+nlkeys=set(re.findall(r"^\s{2}([a-z_0-9]+)\) printf '%s' '[^']*\\n",tbl,re.M))
+hits=[k for k in nlkeys if ("printf '%s' \"$(msg "+k+")\"") in t]
+if hits: print('误包键:',hits)
+sys.exit(1 if hits else 0)
+EOF
 
 echo
 echo "=== ps1 UI 静态断言（本机无 pwsh：BOM/自举块/键对齐，交互渲染留真机）==="
