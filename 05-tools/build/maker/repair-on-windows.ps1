@@ -42,14 +42,30 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'
 
 # ---------------- 工具函数（风格沿用 usb-v1.0.ps1） ----------------
-
-function Write-Step([string]$msg) {
-    Write-Host ""
-    Write-Host "==> $msg" -ForegroundColor Cyan
+# >>> UI-BLOCK-PS1 v1 >>>
+# 宿主端 UI 适配层（跨脚本逐字节一致，smoke 断言；改块必同步所有宿主 ps1）
+try { $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8; chcp 65001 > $null } catch {}
+$Script:UILang = if ($env:AI_REPAIR_LANG) { $env:AI_REPAIR_LANG } else { 'zh' }
+function Msg([string]$Id) { $t=$Script:Msg[$Script:UILang]; if ($t -and $t.Contains($Id)) { $t[$Id] } else { $Script:Msg['zh'][$Id] } }
+function Write-Step([string]$m) { Write-Host ""; Write-Host "==> $m" -ForegroundColor Cyan }
+function Write-Ok([string]$m)   { Write-Host "    [OK] $m" -ForegroundColor Green }
+function Write-Warn([string]$m) { Write-Host "    [$(Msg 'lbl_warn')] $m" -ForegroundColor Yellow }
+function Write-Fail([string]$m) { Write-Host ""; Write-Host "[$(Msg 'lbl_fail')] $m" -ForegroundColor Red }
+function Get-DisplayWidth([string]$s) { if ([string]::IsNullOrEmpty($s)) { return 0 }; ($s.ToCharArray() | ForEach-Object { $c=[int]$_; if (($c -ge 0x2E80 -and $c -le 0x9FFF) -or ($c -ge 0x3000 -and $c -le 0x303F) -or ($c -ge 0xFF00 -and $c -le 0xFFEF)) {2} else {1} } | Measure-Object -Sum).Sum }
+function Pad-Display([string]$s, [int]$w) { $d=$w-(Get-DisplayWidth $s); if ($d -gt 0) { $s + (' ' * $d) } else { $s } }
+# <<< UI-BLOCK-PS1 <<<
+# 表格式契约（smoke 深度感知解析互锁）：每行一键 'key' = 'value'，值内不含 '{' / '}'；
+# en 值避免撇号（Don't → Do not），或整值改双引号包裹——防 '' 干扰键正则
+$Script:Msg = @{
+    zh = @{
+        'lbl_warn' = '警告'
+        'lbl_fail' = '失败'
+    }
+    en = @{
+        'lbl_warn' = 'WARN'
+        'lbl_fail' = 'FAIL'
+    }
 }
-function Write-Ok([string]$msg)   { Write-Host "    [OK] $msg" -ForegroundColor Green }
-function Write-Warn([string]$msg) { Write-Host "    [警告] $msg" -ForegroundColor Yellow }
-function Write-Fail([string]$msg) { Write-Host "" ; Write-Host "[失败] $msg" -ForegroundColor Red }
 
 function Die([string]$msg, [string]$advice) {
     Write-Fail $msg

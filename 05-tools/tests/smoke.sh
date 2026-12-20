@@ -583,5 +583,23 @@ rm -f "$WF"
 ui_width_scan "$MAKER/repair-on-linux.sh" && ok "repair-on-linux.sh 无未入表中文" || bad "repair-on-linux.sh 有未入表中文"
 
 echo
+echo "=== ps1 UI 静态断言（本机无 pwsh：BOM/自举块/键对齐，交互渲染留真机）==="
+for f in repair-on-windows.ps1; do
+  [ "$(head -c3 "$MAKER/$f" | od -An -tx1 | tr -d ' ')" = "efbbbf" ] && ok "$f BOM" || bad "$f 缺 BOM"
+  grep -q '>>> UI-BLOCK-PS1 v1 >>>' "$MAKER/$f" && ok "$f UI 块" || bad "$f 缺 UI-BLOCK-PS1"
+  grep -q 'chcp 65001' "$MAKER/$f" && ok "$f 编码自举" || bad "$f 缺编码自举"
+  if python3 - "$MAKER/$f" <<'EOF'
+import re,sys
+t=open(sys.argv[1],encoding='utf-8-sig').read()
+def keys(lang):
+    m=re.search(lang+r"\s*=\s*@\{((?:[^{}]|\{[^{}]*\})*)\}",t)
+    return set(re.findall(r"'([a-z_0-9]+)'\s*=",m.group(1))) if m else set()
+zk,ek=keys('zh'),keys('en')
+sys.exit(0 if zk==ek and zk else 1)
+EOF
+  then ok "$f zh/en 键对齐"; else bad "$f zh/en 键不齐"; fi
+done
+
+echo
 echo "=== 结果：通过 $PASS 项 / 失败 $FAIL 项 ==="
 [[ $FAIL -eq 0 ]] || exit 1
