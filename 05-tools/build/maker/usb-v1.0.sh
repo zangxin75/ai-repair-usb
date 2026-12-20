@@ -62,33 +62,162 @@ NONCE_FILE=".ai-repair-maker-session"                      # 1.3.7：掉盘后�
 VENTOY_RESERVE_MB=2048
 
 # ---------------- 输出工具 ----------------
-c_step() { printf '\n\033[36m==> %s\033[0m\n' "$1"; }
-c_ok()   { printf '    \033[32m[OK] %s\033[0m\n' "$1"; }
-c_warn() { printf '    \033[33m[警告] %s\033[0m\n' "$1"; }
-c_fail() { printf '\n\033[31m[失败] %s\033[0m\n' "$1"; }
+# >>> UI-BLOCK-SH v1 >>>
+# 宿主端 UI 适配层（跨脚本逐字节一致，smoke 断言；改块必同步所有宿主脚本）
+# 兼容：bash 3.2+ / POSIX sh（禁关联数组、禁 $'…'）
+if [ -z "${AI_REPAIR_LANG:-}" ]; then
+  case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+    *[Uu][Tt][Ff]*8*) AI_REPAIR_LANG=zh ;;
+    *) if ls /lib/ld-musl-* >/dev/null 2>&1; then
+         AI_REPAIR_LANG=zh    # musl 无 locale 命令，终端恒 UTF-8
+       elif locale -a 2>/dev/null | grep -qiE '^C\.UTF-?8$'; then
+         LC_ALL=C.UTF-8; export LC_ALL; AI_REPAIR_LANG=zh
+       elif locale -a 2>/dev/null | grep -qiE '^UTF-8$'; then
+         LC_ALL=UTF-8; export LC_ALL; AI_REPAIR_LANG=zh    # macOS/BSD 裸名
+       else AI_REPAIR_LANG=en; fi ;;
+  esac
+fi
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "$(tput colors 2>/dev/null || echo 0)" -ge 8 ] 2>/dev/null; then
+  C_RED="$(printf '\033[31m')"; C_GREEN="$(printf '\033[32m')"
+  C_YELLOW="$(printf '\033[33m')"; C_CYAN="$(printf '\033[36m')"; C_OFF="$(printf '\033[0m')"
+else
+  C_RED=''; C_GREEN=''; C_YELLOW=''; C_CYAN=''; C_OFF=''
+fi
+step() { printf '\n%s==> %s%s\n' "$C_CYAN" "$1" "$C_OFF"; }
+ok()   { printf '    %s[OK] %s%s\n' "$C_GREEN" "$1" "$C_OFF"; }
+warn() { printf '    %s[%s] %s%s\n' "$C_YELLOW" "$(msg lbl_warn)" "$1" "$C_OFF"; }
+fail() { printf '\n%s[%s] %s%s\n' "$C_RED" "$(msg lbl_fail)" "$1" "$C_OFF"; }
+msg() { if [ "$AI_REPAIR_LANG" = en ]; then _msg_en "$1"; else _msg_zh "$1"; fi; }
+# <<< UI-BLOCK-SH <<<
+c_step() { step "$@"; }
+c_ok()   { ok "$@"; }
+c_warn() { warn "$@"; }
+c_fail() { fail "$@"; }
+# >>> 消息表 >>>
+# 契约同 repair-on-linux.sh：每行一键；表值原样返回；字面 % 写 %%；值不得以 - 开头
+_msg_zh() { case "$1" in
+  lbl_warn) printf '%s' '警告' ;;
+  lbl_fail) printf '%s' '失败' ;;
+  tip_advice) printf '%s' '建议' ;;
+  err_trap) printf '%s' '脚本异常退出（行 %s）' ;;
+  err_need_root) printf '%s' '需要 root 权限。' ;;
+  adv_root) printf '%s' '请使用: curl -sL https://usb.tokeneff.com/maker/usb-v1.0.sh | sudo bash' ;;
+  err_live_env) printf '%s' '这里是「AI 维修 Live 系统」——本机是正在维修的电脑，不需要制作 U盘。' ;;
+  tip_live_go) printf '%s' '开始维修请运行 U盘 上的启动器:\n' ;;
+  tip_live_fm) printf '%s' '    在文件管理器进入本项目的U盘，打开终端后运行: bash repair-on-linux.sh\n' ;;
+  tip_live_force1) printf '%s' '确需在此环境重做/升级 U盘（罕见）: 先下载本脚本，再运行:\n' ;;
+  tip_live_force2) printf '%s' '    sudo AI_REPAIR_MAKER_FORCE=1 bash usb-v1.0.sh\n' ;;
+  ask_upgrade_choice) printf '%s' '请选择（直接回车 = 1 无损升级）: ' ;;
+  ask_which_disk) printf '%s' '要升级哪一只？（输入编号 1-%s）: ' ;;
+  err_bad_choice) printf '%s' '无效选择：%s（可选 1/2/3）。' ;;
+  adv_rerun) printf '%s' '请重新运行本命令。' ;;
+  tip_multi_disk) printf '%s' '检测到多只合格 U盘，请输入要制作的那只的编号：' ;;
+  ask_disk_num) printf '%s' '请输入要制作的 U盘 编号（1-%s）: ' ;;
+  box_up1) printf '%s' '  无损升级: %s （约 %sGB）' ;;
+  box_up2) printf '%s' '  盘中文件、凭证、配置全部保留；仅更新脚本/引擎/镜像版本。' ;;
+  warn_wipe1) printf '%s' '  严重警告：制作过程将清空该 U盘 上的全部数据！' ;;
+  warn_wipe2) printf '%s' '  目标: %s （约 %sGB）' ;;
+  warn_wipe3) printf '%s' '  该操作不可恢复，请先备份 U盘 中的重要文件。' ;;
+  ask_upgrade_go) printf '%s' '回车开始升级（Ctrl+C 取消）: ' ;;
+  ask_yes) printf '%s' '确认继续请输入大写 YES: ' ;;
+  ask_claude) printf '%s' '安装便携 Claude Code（维修/办公 AI 引擎，约 236MB）？(Y/n): ' ;;
+  ask_codex) printf '%s' '安装 Codex CLI（OpenAI 风格命令行助手，约 334MB）？(y/N): ' ;;
+  ask_openclaw) printf '%s' '安装 OpenClaw（个人 AI 助理，约 380MB，需 Node 运行时）？(y/N): ' ;;
+  ask_pi) printf '%s' '安装 Pi（轻量编码 agent，约 90MB，需 Node 运行时）？(y/N): ' ;;
+  ask_node) printf '%s' 'OpenClaw/Pi 需要 Node 运行时（约 110MB），一并安装？(Y/n): ' ;;
+  ask_debian) printf '%s' '附带 Debian 12 netinst 安装镜像（约 650MB）？(y/N): ' ;;
+  ask_space_continue) printf '%s' '输入 C 继续（空间不足风险自负）/ 其他任意键退出: ' ;;
+  ask_replug) printf '%s' '插好 U盘 后按回车继续: ' ;;
+  warn_nonce) printf '%s' '未找到制作中的那只U盘（nonce 不匹配）。请确认插回原盘，或换 USB 口重插。' ;;
+  ask_token_cfg) printf '%s' '是否现在配置 AI 服务（免费，只需邮箱验证）？(y/N): ' ;;
+  ask_email2) printf '%s' '请输入邮箱: ' ;;
+  ask_code2) printf '%s' '请输入邮箱收到的 6 位验证码: ' ;;
+  ask_pwd1) printf '%s' '设置登录密码（≥8位，官网查余额用；输入不回显，回车跳过）: ' ;;
+  ask_pwd2) printf '%s' '请再次输入密码: ' ;;
+  ask_retry) printf '%s' '是否重试？(Y/n): ' ;;
+  tip_usage1) printf '%s' '使用方法: 将U盘插入待修电脑并重启，' ;;
+  tip_usage2) printf '%s' '  开机按启动菜单键(F12/F9/Esc)选择 U盘 启动。' ;;
+  tip_debian) printf '%s' '已附带 Debian 12 netinst: 启动菜单选择「安装 Debian 12」即可' ;;
+  mkr_title) printf '%s' '  AI 电脑维修 U盘 一键制作器 (Linux)' ;;
+  mkr_ver) printf '%s' '  脚本版本: %s' ;;
+  mkr_site) printf '%s' '  官方发布页: https://tokeneff.com/usb' ;;
+  mkr_tip1) printf '%s' '提示: 首行注释含版本号，可与官网 SHA256 / 变更日志核对。' ;;
+  mkr_tip2) printf '%s' '注意: Linux 端不含 Windows 镜像；' ;;
+  mkr_tip3) printf '%s' '      制作完成后请从微软官网下载，手动拷入 U盘 ISO 目录。' ;;
+  *) printf '%s' "$1" ;;
+esac; }
+_msg_en() { case "$1" in
+  lbl_warn) printf '%s' 'WARN' ;;
+  lbl_fail) printf '%s' 'FAIL' ;;
+  tip_advice) printf '%s' 'Advice' ;;
+  err_trap) printf '%s' 'Script aborted unexpectedly (line %s)' ;;
+  err_need_root) printf '%s' 'Root privileges required.' ;;
+  adv_root) printf '%s' 'Use: curl -sL https://usb.tokeneff.com/maker/usb-v1.0.sh | sudo bash' ;;
+  err_live_env) printf '%s' 'This IS the AI Repair Live system - this PC is the one being repaired.' ;;
+  tip_live_go) printf '%s' 'To repair, run the launcher on the USB drive:\n' ;;
+  tip_live_fm) printf '%s' '    Open a terminal in the USB root, run: bash repair-on-linux.sh\n' ;;
+  tip_live_force1) printf '%s' 'To remake/upgrade from here (rare): download this script first, then:\n' ;;
+  tip_live_force2) printf '%s' '    sudo AI_REPAIR_MAKER_FORCE=1 bash usb-v1.0.sh\n' ;;
+  ask_upgrade_choice) printf '%s' 'Choose (Enter = 1 lossless upgrade): ' ;;
+  ask_which_disk) printf '%s' 'Upgrade which one? (number 1-%s): ' ;;
+  err_bad_choice) printf '%s' 'Invalid choice: %s (valid: 1/2/3).' ;;
+  adv_rerun) printf '%s' 'Please rerun this command.' ;;
+  tip_multi_disk) printf '%s' 'Multiple eligible USB drives detected; pick one to write:' ;;
+  ask_disk_num) printf '%s' 'Enter the USB number to write (1-%s): ' ;;
+  box_up1) printf '%s' '  Lossless upgrade: %s (about %sGB)' ;;
+  box_up2) printf '%s' '  Files, credentials and config stay; only scripts/engine/image update.' ;;
+  warn_wipe1) printf '%s' '  WARNING: this will ERASE ALL DATA on that USB drive!' ;;
+  warn_wipe2) printf '%s' '  Target: %s (about %sGB)' ;;
+  warn_wipe3) printf '%s' '  Irreversible - back up important files first.' ;;
+  ask_upgrade_go) printf '%s' 'Press Enter to start upgrading (Ctrl+C to cancel): ' ;;
+  ask_yes) printf '%s' 'Type uppercase YES to confirm: ' ;;
+  ask_claude) printf '%s' 'Install portable Claude Code (repair/office AI engine, ~236MB)? (Y/n): ' ;;
+  ask_codex) printf '%s' 'Install Codex CLI (OpenAI-style CLI assistant, ~334MB)? (y/N): ' ;;
+  ask_openclaw) printf '%s' 'Install OpenClaw (personal AI assistant, ~380MB, needs Node)? (y/N): ' ;;
+  ask_pi) printf '%s' 'Install Pi (lightweight coding agent, ~90MB, needs Node)? (y/N): ' ;;
+  ask_node) printf '%s' 'OpenClaw/Pi need the Node runtime (~110MB); install it too? (Y/n): ' ;;
+  ask_debian) printf '%s' 'Bundle Debian 12 netinst installer image (~650MB)? (y/N): ' ;;
+  ask_space_continue) printf '%s' 'Type C to continue (low space at your own risk) / other key to abort: ' ;;
+  ask_replug) printf '%s' 'Press Enter after re-plugging the USB: ' ;;
+  warn_nonce) printf '%s' 'Written USB not found (nonce mismatch). Replug the same drive or port.' ;;
+  ask_token_cfg) printf '%s' 'Configure AI service now (free, email verification only)? (y/N): ' ;;
+  ask_email2) printf '%s' 'Enter email: ' ;;
+  ask_code2) printf '%s' 'Enter the 6-digit code from the email: ' ;;
+  ask_pwd1) printf '%s' 'Set a login password (>=8 chars, for tokeneff.com; hidden, Enter to skip): ' ;;
+  ask_pwd2) printf '%s' 'Enter the password again: ' ;;
+  ask_retry) printf '%s' 'Retry? (Y/n): ' ;;
+  tip_usage1) printf '%s' 'Usage: plug the USB into the PC to repair, then reboot;' ;;
+  tip_usage2) printf '%s' '  press the boot-menu key (F12/F9/Esc) and pick USB boot.' ;;
+  tip_debian) printf '%s' 'Debian 12 netinst bundled: pick Install Debian 12 in the boot menu' ;;
+  mkr_title) printf '%s' '  AI Repair USB One-Click Maker (Linux)' ;;
+  mkr_ver) printf '%s' '  Script version: %s' ;;
+  mkr_site) printf '%s' '  Official site: https://tokeneff.com/usb' ;;
+  mkr_tip1) printf '%s' 'Tip: first comment line has the version; check the site SHA256 / changelog.' ;;
+  mkr_tip2) printf '%s' 'Note: Windows images are NOT downloaded on Linux;' ;;
+  mkr_tip3) printf '%s' '      then download from microsoft.com and copy into the USB ISO folder.' ;;
+  *) printf '%s' "$1" ;;
+esac; }
+# <<< 消息表 <<<
 die() {
     c_fail "$1"
-    [ -n "${2:-}" ] && printf '\033[33m建议: %s\033[0m\n' "$2"
+    [ -n "${2:-}" ] && printf '%s%s: %s%s\n' "$C_YELLOW" "$(msg tip_advice)" "$2" "$C_OFF"
     exit 1
 }
-trap 'c_fail "脚本异常退出（行 $LINENO）"; rm -rf "$WORKDIR"' ERR
+trap 'c_fail "$(printf "$(msg err_trap)" "$LINENO")"; rm -rf "$WORKDIR"' ERR
 trap 'rm -rf "$WORKDIR"' EXIT   # 1.3.7：只清一次性暂存；下载缓存（CACHE）刻意保留，trap 不得引用它
 
 # ---------------- 0. 版本输出（供应链自检，§2.5.5-③） ----------------
-cat <<EOF
-
-===============================================
-  AI 电脑维修 U盘 一键制作器 (Linux)
-  脚本版本: ${SCRIPT_VERSION}
-  官方发布页: https://tokeneff.com/usb
-===============================================
-
-提示: 本脚本首行注释亦含版本号，可与官网公布的 SHA256 / 变更日志核对。
-注意: Linux 端不自动下载 Windows 镜像，制作完成后请手动从微软官网下载拷入 U盘 ISO 目录。
-EOF
+printf '\n%s===============================================%s\n' "$C_CYAN" "$C_OFF"
+printf '%s%s%s\n' "$C_CYAN" "$(msg mkr_title)" "$C_OFF"
+printf '%s%s%s\n' "$C_CYAN" "$(printf "$(msg mkr_ver)" "$SCRIPT_VERSION")" "$C_OFF"
+printf '%s%s%s\n' "$C_CYAN" "$(msg mkr_site)" "$C_OFF"
+printf '%s===============================================%s\n\n' "$C_CYAN" "$C_OFF"
+printf '%s\n' "$(msg mkr_tip1)"
+printf '%s\n%s\n' "$(msg mkr_tip2)" "$(msg mkr_tip3)"
+printf '\n'
 
 # ---------------- 1. root 自检 ----------------
-[ "$(id -u)" -eq 0 ] || die "需要 root 权限。" "请使用: curl -sL https://usb.tokeneff.com/maker/usb-v1.0.sh | sudo bash"
+[ "$(id -u)" -eq 0 ] || die "$(msg err_need_root)" "$(msg adv_root)"
 c_ok "已获得 root 权限"
 
 # ---------------- 1.5 环境自审：贴错命令 / 装错场景自动纠偏 ----------------
@@ -115,15 +244,16 @@ audit_find_usbs() {   # 列出已挂载的本项目U盘数据分区根（无则�
 LIVE_MARKER="${AI_REPAIR_LIVE_MARKER:-/usr/local/bin/welcome.sh}"
 AUDIT_USBS="$(audit_find_usbs || true)"
 if [ -f "$LIVE_MARKER" ] && [ "${AI_REPAIR_MAKER_FORCE:-0}" != "1" ]; then
-    c_fail "这里是「AI 维修 Live 系统」——本机是正在维修的电脑，不需要制作 U盘。"
-    printf '开始维修请运行 U盘 上的启动器:\n'
+    c_fail "$(msg err_live_env)"
+    printf "$(msg tip_live_go)"
     _u="$(printf '%s' "$AUDIT_USBS" | head -n1)"
     if [ -n "$_u" ]; then
         printf '    bash "%s/repair-on-linux.sh"\n' "$_u"
     else
-        printf '    在文件管理器进入本项目的U盘，打开终端后运行: bash repair-on-linux.sh\n'
+        printf "$(msg tip_live_fm)"
     fi
-    printf '确需在此环境重做/升级 U盘（罕见）: 先下载本脚本，再 sudo AI_REPAIR_MAKER_FORCE=1 bash usb-v1.0.sh\n'
+    printf "$(msg tip_live_force1)"
+    printf "$(msg tip_live_force2)"
     exit 0
 fi
 UPGRADE_MODE=0; UPGRADE_ROOT=""
@@ -139,7 +269,7 @@ if [ -n "$AUDIT_USBS" ]; then
       [3] 退出 —— 我其实是想修电脑（Linux 在U盘上运行 bash repair-on-linux.sh；Windows 双击 repair-on-windows.bat）
 AUDIT_MENU
     _CHOICE=""
-    ask -rp '请选择（直接回车 = 1 无损升级）: ' _CHOICE || true
+    ask -rp "$(msg ask_upgrade_choice)" _CHOICE || true
     case "${_CHOICE:-1}" in
         1)
             UPGRADE_MODE=1
@@ -147,7 +277,7 @@ AUDIT_MENU
                 i=1
                 for r in "${_AUDIT_ROOTS[@]}"; do printf '      [%d] %s\n' "$i" "$r"; i=$((i+1)); done
                 _SEL=""
-                ask -rp "要升级哪一只？（输入编号 1-${#_AUDIT_ROOTS[@]}）: " _SEL || true
+                ask -rp "$(printf "$(msg ask_which_disk)" "${#_AUDIT_ROOTS[@]}")" _SEL || true
                 [[ "$_SEL" =~ ^[0-9]+$ ]] && [ "$_SEL" -ge 1 ] && [ "$_SEL" -le "${#_AUDIT_ROOTS[@]}" ] \
                     || die "输入的编号无效。" "请重新运行本命令并输入列表中的编号。"
                 UPGRADE_ROOT="${_AUDIT_ROOTS[$((_SEL-1))]}"
@@ -163,7 +293,7 @@ AUDIT_MENU
             die "已退出制作器。" "要修电脑请运行U盘启动器：Linux bash repair-on-linux.sh；Windows 双击 repair-on-windows.bat。"
             ;;
         *)
-            die "无效选择：${_CHOICE}（可选 1/2/3）。" "请重新运行本命令。"
+            die "$(printf "$(msg err_bad_choice)" "$_CHOICE")" "$(msg adv_rerun)"
             ;;
     esac
 fi
@@ -287,7 +417,7 @@ elif [ "${#CANDIDATES[@]}" -eq 1 ]; then
     read -r size model < <(usb_size "$TARGET_NAME")
     echo "检测到唯一合格 U盘，已自动选中：/dev/$TARGET_NAME  |  ${model:-未知型号}  |  ${size:-未知容量}"
 else
-    echo "检测到多只合格 U盘，请输入要制作的那只的编号："
+    echo "$(msg tip_multi_disk)"
     i=1
     for d in "${CANDIDATES[@]}"; do
         read -r size model < <(usb_size "$d")
@@ -295,7 +425,7 @@ else
         i=$((i+1))
     done
     echo ""
-    ask -rp "请输入要制作的 U盘 编号（1-${#CANDIDATES[@]}）: " SEL
+    ask -rp "$(printf "$(msg ask_disk_num)" "${#CANDIDATES[@]}")" SEL
     [[ "$SEL" =~ ^[0-9]+$ ]] && [ "$SEL" -ge 1 ] && [ "$SEL" -le "${#CANDIDATES[@]}" ] \
         || die "输入的编号无效。" "请重新运行并输入列表中的编号。"
     TARGET_NAME="${CANDIDATES[$((SEL-1))]}"
@@ -333,17 +463,17 @@ esac
 echo ""
 if [ "$UPGRADE_MODE" = "1" ]; then
     printf '\033[32m================================================\033[0m\n'
-    printf '\033[32m  无损升级: %s （约 %dGB）\033[0m\n' "$TARGET_DEV" "$SIZE_GB"
-    printf '\033[32m  盘中文件、凭证、配置全部保留；仅更新脚本/引擎/镜像版本。\033[0m\n'
+    printf '%s%s%s\n' "$C_GREEN" "$(printf "$(msg box_up1)" "$TARGET_DEV" "$SIZE_GB")" "$C_OFF"
+    printf '%s%s%s\n' "$C_GREEN" "$(msg box_up2)" "$C_OFF"
     printf '\033[32m================================================\033[0m\n'
-    ask -rp '回车开始升级（Ctrl+C 取消）: ' _UGO || true
+    ask -rp "$(msg ask_upgrade_go)" _UGO || true
 else
     printf '\033[31m!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\033[0m\n'
-    printf '\033[31m  严重警告：制作过程将清空该 U盘 上的全部数据！\033[0m\n'
-    printf '\033[31m  目标: %s （约 %dGB）\033[0m\n' "$TARGET_DEV" "$SIZE_GB"
-    printf '\033[31m  该操作不可恢复，请先备份 U盘 中的重要文件。\033[0m\n'
+    printf '%s%s%s\n' "$C_RED" "$(msg warn_wipe1)" "$C_OFF"
+    printf '%s%s%s\n' "$C_RED" "$(printf "$(msg warn_wipe2)" "$TARGET_DEV" "$SIZE_GB")" "$C_OFF"
+    printf '%s%s%s\n' "$C_RED" "$(msg warn_wipe3)" "$C_OFF"
     printf '\033[31m!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\033[0m\n'
-    ask -rp "确认继续请输入大写 YES: " CONFIRM
+    ask -rp "$(msg ask_yes)" CONFIRM
     [ "$CONFIRM" = "YES" ] || { echo "已取消，未对 U盘 做任何修改。"; exit 0; }
 fi
 
@@ -421,32 +551,32 @@ elif [ -n "$AGENTS_ARG" ]; then
     c_ok "已按 --agents 勾选: Claude=$( [ $WANT_CLAUDE = 1 ] && echo 装 || echo 不装 ) / Codex=$( [ $WANT_CODEX = 1 ] && echo 装 || echo 不装 ) / OpenClaw=$( [ $WANT_OPENCLAW = 1 ] && echo 装 || echo 不装 ) / Pi=$( [ $WANT_PI = 1 ] && echo 装 || echo 不装 ) / Node=$( [ $WANT_NODE = 1 ] && echo 装 || echo 不装 ) / Debian=$( [ $WANT_DEBIAN = 1 ] && echo 装 || echo 不装 )"
 else
     # 缺省逐项 y/n 问答；回车默认（claude 默认装，其余默认不装）
-    ask -rp "安装便携 Claude Code（维修/办公 AI 引擎，约 236MB）？(Y/n): " R1
+    ask -rp "$(msg ask_claude)" R1
     [ "${R1,,}" = "n" ] && WANT_CLAUDE=0 || WANT_CLAUDE=1
     WANT_CODEX=0
     if [ "$CODEX_AVAILABLE" = "1" ]; then
-        ask -rp "安装 Codex CLI（OpenAI 风格命令行助手，约 334MB）？(y/N): " R2
+        ask -rp "$(msg ask_codex)" R2
         [ "${R2,,}" = "y" ] && WANT_CODEX=1
     fi
     WANT_OPENCLAW=0; WANT_PI=0; WANT_NODE=0
     if [ "$OC_AVAILABLE" = "1" ]; then
-        ask -rp "安装 OpenClaw（个人 AI 助理，约 380MB，需 Node 运行时）？(y/N): " R4
+        ask -rp "$(msg ask_openclaw)" R4
         [ "${R4,,}" = "y" ] && WANT_OPENCLAW=1
     fi
     if [ "$PI_AVAILABLE" = "1" ]; then
-        ask -rp "安装 Pi（轻量编码 agent，约 90MB，需 Node 运行时）？(y/N): " R5
+        ask -rp "$(msg ask_pi)" R5
         [ "${R5,,}" = "y" ] && WANT_PI=1
     fi
     if [ "$WANT_OPENCLAW" = "1" ] || [ "$WANT_PI" = "1" ]; then
         if [ "$NODE_AVAILABLE" = "1" ]; then
-            ask -rp "OpenClaw/Pi 需要 Node 运行时（约 110MB），一并安装？(Y/n): " RN
+            ask -rp "$(msg ask_node)" RN
             case "${RN,,}" in n*) WANT_NODE=0 ;; *) WANT_NODE=1 ;; esac
         else
             c_warn "便携 Node 运行时不可用，OpenClaw/Pi 已取消勾选。"
             WANT_OPENCLAW=0; WANT_PI=0
         fi
     fi
-    ask -rp "附带 Debian 12 netinst 安装镜像（约 650MB）？(y/N): " R3
+    ask -rp "$(msg ask_debian)" R3
     [ "${R3,,}" = "y" ] && WANT_DEBIAN=1 || WANT_DEBIAN=0
 fi
 
@@ -464,7 +594,7 @@ if [ "$NEED_GB" -gt "$SIZE_GB" ]; then
     [ "$WANT_OPENCLAW" = "1" ] && echo "    - 取消 OpenClaw（省约 1GB）"
     [ "$WANT_PI" = "1" ] && echo "    - 取消 Pi（省约 1GB）"
     [ "$WANT_CODEX" = "1" ] && echo "    - 取消 Codex CLI（省约 1GB）"
-    ask -rp "输入 C 继续（空间不足风险自负）/ 其他任意键退出: " RC
+    ask -rp "$(msg ask_space_continue)" RC
     [ "${RC^^}" = "C" ] || { echo "已取消，未对 U盘 做任何修改。"; exit 0; }
 fi
 
@@ -812,7 +942,7 @@ wait_usb_return() {
     [ -s "${CACHE}/session-nonce" ] && nonce="$(cat "${CACHE}/session-nonce")"
     local probe="${WORKDIR}/probe" part p
     while true; do
-        ask -rp "插好 U盘 后按回车继续: " _ACK
+        ask -rp "$(msg ask_replug)" _ACK
         mkdir -p "$probe"
         # nonce 重定位：候选 = 所有 USB 磁盘的分区；逐个临时挂到 probe 点读 nonce，
         # 匹配者挂回同一 $MNT 路径（路径不变 → 后续代码零改动），其余立即卸载
@@ -830,7 +960,7 @@ wait_usb_return() {
                 fi
             done
         done
-        c_warn "未找到制作中的那只 U盘（nonce 不匹配）。请确认插回的是刚才那只盘，或换一个 USB 口重插。"
+        c_warn "$(msg warn_nonce)"
     done
 }
 
@@ -1020,28 +1150,28 @@ AUTH_TOKEN_FILE="$MNT/config/auth_token"
 if [ -s "$AUTH_TOKEN_FILE" ]; then
     c_ok "检测到已有 AI 服务凭证（config/auth_token），跳过配置"
 else
-    ask -rp "是否现在配置 AI 服务（免费，只需邮箱验证）？(y/N): " WANT_TOKEN
+    ask -rp "$(msg ask_token_cfg)" WANT_TOKEN
     if [ "${WANT_TOKEN,,}" = "y" ]; then
         TOKEN_DONE=0
         for attempt in 1 2 3; do   # 首次 + 最多 2 次重试
-            ask -rp "请输入邮箱: " USB_EMAIL
+            ask -rp "$(msg ask_email2)" USB_EMAIL
             if [ -z "$USB_EMAIL" ]; then
                 c_warn "邮箱不能为空（第 ${attempt} 次尝试）"
             elif ! usb_portal_post '/activate/request-code' "$(usb_email_body "$USB_EMAIL")" >/dev/null; then
                 c_warn "验证码发送失败，请检查网络（第 ${attempt} 次尝试）"
             else
                 c_ok "验证码已发送到邮箱（10 分钟内有效）"
-                ask -rp "请输入邮箱收到的 6 位验证码: " USB_CODE
+                ask -rp "$(msg ask_code2)" USB_CODE
                 # v0.3.1：顺手设置登录密码 → 用户可凭邮箱+密码登录 tokeneff.com 查余额/管理 Key
                 USB_PWD=""
                 while [[ "$USB_CODE" =~ ^[0-9]{6}$ ]]; do
                     c_warn "提示：若该邮箱已注册过官网账号，此密码将同步修改其登录密码。"
-                    ask -rsp "设置登录密码（≥8位，登录官网 tokeneff.com 查余额用，输入不回显，直接回车跳过）: " USB_PWD; echo
+                    ask -rsp "$(msg ask_pwd1)" USB_PWD; echo
                     if [ -z "$USB_PWD" ]; then
                         c_warn "已跳过设置密码（将来无法登录官网查询余额）"
                         break
                     fi
-                    ask -rsp "请再次输入密码: " USB_PWD2; echo
+                    ask -rsp "$(msg ask_pwd2)" USB_PWD2; echo
                     if [ "${#USB_PWD}" -lt 8 ]; then c_warn "密码至少 8 位"; continue; fi
                     if [ "$USB_PWD" != "$USB_PWD2" ]; then c_warn "两次输入不一致"; continue; fi
                     break
@@ -1059,7 +1189,7 @@ else
                 c_warn "验证码校验失败（第 ${attempt} 次尝试）"
             fi
             if [ "$attempt" -lt 3 ]; then
-                ask -rp "是否重试？(Y/n): " TOKEN_RETRY
+                ask -rp "$(msg ask_retry)" TOKEN_RETRY
                 [ "${TOKEN_RETRY,,}" = "n" ] && break
             fi
         done
@@ -1414,7 +1544,8 @@ else
     printf '\033[32m===============================================\033[0m\n'
 fi
 echo ""
-echo "使用方法: 将 U盘 插入需要维修的电脑 → 开机按启动菜单键(F12/F9/Esc) → 选择 U盘 启动"
+echo "$(msg tip_usage1)"
+echo "$(msg tip_usage2)"
 if [ -f "$MNT/repair-on-windows.bat" ]; then
     if [ -f "$MNT/bin/claude.exe" ]; then
         echo "电脑还能进 Windows 时: 双击 U盘 根目录 AI-Workstation.bat（或 repair-on-windows.bat），即可在 Windows 内在线维修/办公（免安装直跑，无需重启）"
@@ -1430,7 +1561,7 @@ if [ -f "$MNT/repair-on-linux.sh" ]; then
     fi
 fi
 if [ -n "$DEBIAN_ISO" ]; then
-    echo "已附带 Debian 12 netinst: 启动菜单选择「安装 Debian 12」即可"
+    echo "$(msg tip_debian)"
 fi
 echo "提示: 需要 Windows 安装镜像时，请从微软官网下载 ISO 后拷入 U盘 ISO 目录："
 echo "      https://www.microsoft.com/zh-cn/software-download/"

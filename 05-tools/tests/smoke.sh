@@ -609,5 +609,14 @@ EOF
 done
 
 echo
+echo "=== UI 块跨文件一致（宿主脚本共享层逐字节同步）==="
+extract_blk() { sed -n '/>>> UI-BLOCK-SH v1 >>>/,/<<< UI-BLOCK-SH <<</p' "$MAKER/$1"; }
+for pair in "repair-on-linux.sh usb-v1.0.sh"; do
+  set -- $pair
+  diff <(extract_blk "$1") <(extract_blk "$2") >/dev/null && ok "sh 块一致: $1=$2" || bad "sh 块不一致: $1 vs $2"
+done
+bash tests/lib-render-check.sh "$MAKER/usb-v1.0.sh" && ok "usb-v1.0.sh 渲染无告警" || bad "usb-v1.0.sh 渲染告警/缺表"
+
+echo
 echo "=== 结果：通过 $PASS 项 / 失败 $FAIL 项 ==="
 [[ $FAIL -eq 0 ]] || exit 1
