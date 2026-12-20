@@ -19,7 +19,7 @@ IMAGE_DATE="20261017"
 IMAGE_NAME="AI-Repair-Live-${IMAGE_VERSION}-${IMAGE_DATE}"
 
 # ===== 离线组件版本 =====
-NODE_VERSION="20.18.0"        # Node 20 LTS；升级时改这里
+NODE_VERSION="26.13.0"        # Node 26 LTS (Lithium)；升级时改这里
 NODE_TARBALL="node-v${NODE_VERSION}-linux-x64.tar.xz"
 NODE_URL="https://nodejs.org/dist/v${NODE_VERSION}/${NODE_TARBALL}"
 CLAUDE_CODE_VERSION=""        # 空 = npm 最新版；锁版本填如 "1.0.0"
