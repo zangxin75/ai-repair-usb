@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# repair-on-linux.sh 版本: 0.2.0  (AI 电脑维修 U盘 · 场景③ Linux 在线维修启动器)
+# repair-on-linux.sh 版本: 0.3.0  (AI 电脑维修 U盘 · 场景③ Linux 在线维修启动器)
 # =====================================================================
 # 创建日期: 2026-11-20
-# 版本: 0.2.0（环境自审：不在本项目U盘上运行即指路——已挂载成品U盘给出确切命令、无U盘则给制作命令；交互 read 绑 /dev/tty。0.1.0 初版见 git history）
+# 版本: 0.3.0（UI 适配：locale 裁决降级英文 + zh/en 消息表 118 键 + ANSI/NO_COLOR 检测；0.2.0 环境自审；0.1.0 初版见 git history）
 # 状态: 定稿实现（设计三轮 critic 审计 6.5→7.5→8.5 ACCEPT，2026-11-20）
 # 作者: Claude Code + kt
 # 设计依据: 04-design/技术方案_AI电脑维修U盘_场景三Linux在线维修启动器_20261120.md
@@ -16,7 +16,7 @@
 set -u
 
 # ---------------- 全局常量 ----------------
-SCRIPT_VERSION="0.2.0"
+SCRIPT_VERSION="0.3.0"
 SCRIPT_PATH="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
 USB_ROOT="$(cd "$(dirname "$SCRIPT_PATH")" 2>/dev/null && pwd -P)"
 CONFIG_DIR="$USB_ROOT/config"

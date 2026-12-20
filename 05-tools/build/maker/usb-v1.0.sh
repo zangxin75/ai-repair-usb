@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# usb-v1.0.sh 版本: 1.7.5  (AI 电脑维修 U盘 一键制作器 · Linux 端)
+# usb-v1.0.sh 版本: 1.8.0  (AI 电脑维修 U盘 一键制作器 · Linux 端)
 # =====================================================================
 # 创建日期: 2026-09-12
-# 版本: 1.7.5（code-review 修复全清——①sh 补升级防误清守卫（无 Ventoy 卷标即中止，
+# 版本: 1.8.0（UI 适配：共享 UI 块 + 主干 52 键消息表 zh/en）。1.7.5（code-review 修复全清——①sh 补升级防误清守卫（无 Ventoy 卷标即中止，
 #       与 ps1 同构）+双侧文案引导改回卷标；②fetch_verified 下载校验封装：毒缓存单轮
 #       自愈对齐 ps1，可选组件 sha 失败不再被 die 打死降级分支；③usb_place_file/ps1
 #       入口同盘 ai-part 暂存+原子改名（中断不留半截）；④agents.json CLAUDE_INSTALLED
@@ -47,7 +47,7 @@
 set -euo pipefail
 
 # ---------------- 全局常量（集中定义） ----------------
-SCRIPT_VERSION="1.7.5"
+SCRIPT_VERSION="1.8.0"
 MANIFEST_URL="https://usb.tokeneff.com/maker/manifest.json"   # TODO(发布): 迁移到独立 CDN 域名（§2.5.4 故障隔离）
 MIN_BASE_GB=5   # 选盘前基础门槛（P-A A4 两段预检之一）：Ventoy + 1.5GB 维修 ISO + /R:2048 保留 + 余量；勾选项在勾选后动态复查
 HTTP_TIMEOUT=30
