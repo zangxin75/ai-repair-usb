@@ -8,6 +8,7 @@
 # 警告：整盘重写，U盘所有数据（Ventoy、数据分区、config/ 凭证）都会丢失！
 #       运行前请确认 F:\config 等重要数据已备份。
 
+try { $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8; chcp 65001 > $null } catch {}
 $ErrorActionPreference = 'Stop'
 $IsoName = 'debian-13.7.0-amd64-netinst.iso'
 $IsoUrl  = 'https://usb.tokeneff.com/downloads/' + $IsoName
@@ -96,6 +97,7 @@ Write-Host 'Mac 使用：插入 U盘 → 开机长按 Option → 选 EFI Boot �
 Write-Host '  安装介质就是 U盘本身，不再有 iso-scan 探测问题。'
 Write-Host '  安装走法：中文简体 → 使用整个磁盘 → 选【内置 SSD】→ 清华镜像 → GNOME + SSH'
 Write-Host ''
-Write-Host '装完恢复维修盘：管理员 PowerShell 重跑 usb-v1.0.ps1 + build-mac-dualboot.ps1，'
+Write-Host '装完恢复维修盘：管理员 PowerShell 依次重跑两只脚本（usb-v1.0.ps1、'
+Write-Host '  build-mac-dualboot.ps1），'
 Write-Host '  再把备份的 config\ 拷回 F:\config。'
 Read-Host '按回车键退出'

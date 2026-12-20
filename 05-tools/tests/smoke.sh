@@ -611,14 +611,21 @@ done
 echo
 echo "=== UI 块跨文件一致（宿主脚本共享层逐字节同步）==="
 extract_blk() { sed -n '/>>> UI-BLOCK-SH v1 >>>/,/<<< UI-BLOCK-SH <<</p' "$MAKER/$1"; }
-for pair in "repair-on-linux.sh usb-v1.0.sh"; do
+for pair in "repair-on-linux.sh usb-v1.0.sh" "repair-on-linux.sh install-claude-mac.sh" "repair-on-linux.sh install-automount.sh"; do
   set -- $pair
   diff <(extract_blk "$1") <(extract_blk "$2") >/dev/null && ok "sh 块一致: $1=$2" || bad "sh 块不一致: $1 vs $2"
 done
-bash tests/lib-render-check.sh "$MAKER/usb-v1.0.sh" && ok "usb-v1.0.sh 渲染无告警" || bad "usb-v1.0.sh 渲染告警/缺表"
+for f in usb-v1.0.sh install-claude-mac.sh install-automount.sh; do
+  bash tests/lib-render-check.sh "$MAKER/$f" >/dev/null 2>&1 && ok "$f 渲染无告警" || bad "$f 渲染告警/缺表"
+done
 extract_pblk() { sed -n '/>>> UI-BLOCK-PS1 v1 >>>/,/<<< UI-BLOCK-PS1 <<</p' "$MAKER/$1"; }
 diff <(extract_pblk repair-on-windows.ps1) <(extract_pblk usb-v1.0.ps1) >/dev/null \
   && ok "ps1 块一致: repair=usb" || bad "ps1 块不一致: repair-on-windows.ps1 vs usb-v1.0.ps1"
+# 小 ps1：仅 BOM + 编码自举（无消息表义务）
+for f in make-debian-installer.ps1 build-mac-dualboot.ps1; do
+  [ "$(head -c3 "$MAKER/$f" | od -An -tx1 | tr -d ' ')" = "efbbbf" ] && ok "$f BOM" || bad "$f 缺 BOM"
+  grep -q 'chcp 65001' "$MAKER/$f" && ok "$f 编码自举" || bad "$f 缺编码自举"
+done
 
 echo
 echo "=== 结果：通过 $PASS 项 / 失败 $FAIL 项 ==="

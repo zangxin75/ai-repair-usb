@@ -15,6 +15,7 @@
 # 真机验证状态（2026-10-17）：grub 载荷经 OVMF/qemu 两轮引导链测试通过；
 #   Apple 启动选择器是否列出第二个 EFI Boot 图标 —— 待 MacBook Air 2011 实测。
 
+try { $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8; chcp 65001 > $null } catch {}
 $ErrorActionPreference = 'Stop'
 $PayloadUrl  = 'https://usb.tokeneff.com/downloads/mac-grub-efi-0.1.zip'
 $PayloadSha  = '5ba9db217f8b46641471e1fb793bc13cebc4a2876c1c3e144da4049e92254f95'
@@ -180,10 +181,12 @@ Remove-Item $tmpZip, "$env:TEMP\mac-grub-payload" -Recurse -Force -ErrorAction S
 
 Write-Host ''
 Write-Host '================ 完成 ================' -ForegroundColor Green
-Write-Host "Mac 上使用：插入 U盘 → 开机长按 Option(Option/alt) → 启动选择器里可能出现【两个 EFI Boot】"
+Write-Host "Mac 上使用：插入 U盘 → 开机长按 Option(Option/alt) →"
+Write-Host "  启动选择器里可能出现【两个 EFI Boot】"
 Write-Host '  - 选 Ventoy 黑屏的那个是 Ventoy（Mac 上不可用）'
 Write-Host '  - 选能进【grub 菜单】的那个 → AI-Repair Live 直启'
-Write-Host '  - 只出现一个 EFI Boot 且仍是黑屏：把现象拍照/描述反馈，本方案对此机型不生效'
+Write-Host '  - 只出现一个 EFI Boot 且仍黑屏：拍照/描述反馈（本方案对此机型不生效）'
 Write-Host 'PC 上使用：完全不变，照常 Ventoy。'
-Write-Host '回滚：管理员 PowerShell 执行  Get-Partition | Where-Object FileSystemLabel -eq MACGRUB | Remove-Partition -Confirm:$false'
+Write-Host '回滚：管理员 PowerShell 执行'
+Write-Host '  Get-Partition | Where-Object FileSystemLabel -eq MACGRUB | Remove-Partition -Confirm:$false'
 Read-Host '按回车键退出'

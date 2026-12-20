@@ -11,7 +11,49 @@ LABEL="Ventoy"         # Ventoy 数据分区默认卷标
 MNT="/media/ventoy"    # 固定挂载点（usb-v1.0.sh 的找盘逻辑已覆盖 /media/*）
 ROOT="${ROOT:-}"       # 测试钩子：ROOT=/tmp/t bash install-automount.sh 只写测试目录
 
-[ "$(id -u)" -eq 0 ] || [ -n "$ROOT" ] || { echo "错误: 请用 root 运行（curl … | sudo bash）"; exit 1; }
+# >>> UI-BLOCK-SH v1 >>>
+# 宿主端 UI 适配层（跨脚本逐字节一致，smoke 断言；改块必同步所有宿主脚本）
+# 兼容：bash 3.2+ / POSIX sh（禁关联数组、禁 $'…'）
+if [ -z "${AI_REPAIR_LANG:-}" ]; then
+  case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+    *[Uu][Tt][Ff]*8*) AI_REPAIR_LANG=zh ;;
+    *) if ls /lib/ld-musl-* >/dev/null 2>&1; then
+         AI_REPAIR_LANG=zh    # musl 无 locale 命令，终端恒 UTF-8
+       elif locale -a 2>/dev/null | grep -qiE '^C\.UTF-?8$'; then
+         LC_ALL=C.UTF-8; export LC_ALL; AI_REPAIR_LANG=zh
+       elif locale -a 2>/dev/null | grep -qiE '^UTF-8$'; then
+         LC_ALL=UTF-8; export LC_ALL; AI_REPAIR_LANG=zh    # macOS/BSD 裸名
+       else AI_REPAIR_LANG=en; fi ;;
+  esac
+fi
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "$(tput colors 2>/dev/null || echo 0)" -ge 8 ] 2>/dev/null; then
+  C_RED="$(printf '\033[31m')"; C_GREEN="$(printf '\033[32m')"
+  C_YELLOW="$(printf '\033[33m')"; C_CYAN="$(printf '\033[36m')"; C_OFF="$(printf '\033[0m')"
+else
+  C_RED=''; C_GREEN=''; C_YELLOW=''; C_CYAN=''; C_OFF=''
+fi
+step() { printf '\n%s==> %s%s\n' "$C_CYAN" "$1" "$C_OFF"; }
+ok()   { printf '    %s[OK] %s%s\n' "$C_GREEN" "$1" "$C_OFF"; }
+warn() { printf '    %s[%s] %s%s\n' "$C_YELLOW" "$(msg lbl_warn)" "$1" "$C_OFF"; }
+fail() { printf '\n%s[%s] %s%s\n' "$C_RED" "$(msg lbl_fail)" "$1" "$C_OFF"; }
+msg() { if [ "$AI_REPAIR_LANG" = en ]; then _msg_en "$1"; else _msg_zh "$1"; fi; }
+# <<< UI-BLOCK-SH <<<
+# >>> 消息表 >>>
+_msg_zh() { case "$1" in
+  lbl_warn) printf '%s' '警告' ;;
+  lbl_fail) printf '%s' '失败' ;;
+  err_not_root) printf '%s' '错误: 请用 root 运行（curl … | sudo bash）' ;;
+  *) printf '%s' "$1" ;;
+esac; }
+_msg_en() { case "$1" in
+  lbl_warn) printf '%s' 'WARN' ;;
+  lbl_fail) printf '%s' 'FAIL' ;;
+  err_not_root) printf '%s' 'Error: run as root (curl ... | sudo bash)' ;;
+  *) printf '%s' "$1" ;;
+esac; }
+# <<< 消息表 <<<
+
+[ "$(id -u)" -eq 0 ] || [ -n "$ROOT" ] || { msg err_not_root; exit 1; }
 
 install -d -m 755 "$ROOT/usr/local/sbin" "$ROOT/etc/udev/rules.d" "$ROOT/etc/systemd/system"
 
