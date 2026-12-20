@@ -553,5 +553,35 @@ grep -q 'ai-part' "$MAKER/usb-v1.0.ps1" || { S78=0; bad "ps1 缺同盘 ai-part �
 [[ $S78 -eq 1 ]] && ok "1.7.5 审计修复（防误清守卫双侧 + fetch_verified×8 自愈 + CLAUDE_OK/CODEX_CURRENT + ai-part 暂存双侧）"
 
 echo
+echo "=== UI 扫描：未入表中文字面量探测（宿主脚本）==="
+# 口径（实施期定稿）：用户可见宽度由 lib-render-check（表值渲染 ≤76）兜底；
+# 本扫描器职责=「未入表中文字面量探测」——非注释、非消息表段的代码行出现 CJK 即败
+# （意味着有用户可见中文绕过消息表）。纯 ASCII 长代码行不是宽度问题（不打印），不拦。
+# 豁免：注释行 / REM / 赋值行（如 READONLY_PROMPT）。白名单只加不暗改，新增豁免随 commit 说明。
+ui_width_scan() {
+  local f="$1" ln=0 bad=0 line trimmed intbl=0
+  while IFS= read -r line; do
+    ln=$((ln+1))
+    case "$line" in
+      *'>>> 消息表 >>>'*) intbl=1; continue ;;
+      *'<<< 消息表 <<<'*) intbl=0; continue ;;
+    esac
+    [ "$intbl" = 1 ] && continue
+    trimmed="${line#"${line%%[![:space:]]*}"}"
+    case "$trimmed" in '#'*|\ REM\ *|*[A-Z_]*=*) continue ;; esac
+    trimmed="${trimmed%% #*}"   # 剥行尾注释（本仓风格：空格+#；宁漏报不误报）
+    if printf '%s' "$trimmed" | LC_ALL=C grep -qP '[\x80-\xFF]'; then
+      echo "    ✗ $f:$ln 未入表的中文/非ASCII: ${line:0:40}…"; bad=1
+    fi
+  done < "$f"
+  return $bad
+}
+# RED 证明：含未入表中文的夹具必须被咬住（防扫描器静默失效）
+WF="$(mktemp)"; printf 'echo ok\nprintf "这条中文没有进消息表"\n' > "$WF"
+if ui_width_scan "$WF" >/dev/null 2>&1; then bad "UI 扫描器夹具未咬住（失效）"; else ok "UI 扫描器夹具验证"; fi
+rm -f "$WF"
+ui_width_scan "$MAKER/repair-on-linux.sh" && ok "repair-on-linux.sh 无未入表中文" || bad "repair-on-linux.sh 有未入表中文"
+
+echo
 echo "=== 结果：通过 $PASS 项 / 失败 $FAIL 项 ==="
 [[ $FAIL -eq 0 ]] || exit 1
