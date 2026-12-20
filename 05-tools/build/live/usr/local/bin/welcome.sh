@@ -110,6 +110,55 @@ fi
 # 显式 export 网关环境变量（不依赖 profile.d 时序 —— 设计 §2.2.1-C）
 export ANTHROPIC_BASE_URL="https://tokeneff.com"
 export ANTHROPIC_AUTH_TOKEN="$TOKEN"
+# 清掉宿主机/旧会话残留的模型选择，钉死套餐内模型（2026-11-04 实证：
+# 客户机 ANTHROPIC_MODEL=deepseek-v4-flash 残留 → 撞套餐白名单 → 402 被支付墙
+# 包装成「请支付¥5」误导文案；auto 路由命中 key 白名单外模型 → 403 被误分类为
+# 「sign in」。claude-sonnet-5 经 MODEL_MAP → glm-5.2，在两层白名单内。）
+unset ANTHROPIC_MODEL ANTHROPIC_SMALL_FAST_MODEL ANTHROPIC_DEFAULT_MODEL
+export ANTHROPIC_MODEL="claude-sonnet-5"
+export ANTHROPIC_SMALL_FAST_MODEL="claude-sonnet-5"
+
+# ---------- 带凭证模型探测（区分「模型受限」vs「欠费」vs「key 白名单」） ----------
+# 用钉死的套餐内模型发一个最小请求，启动时就把问题暴露成中文提示，
+# 避免客户在 Claude Code 里看到英文 402/403 误以为要付钱或重新登录。
+PROBE_BODY=$(mktemp)
+PROBE_CODE=$(curl -sS -o "$PROBE_BODY" -w '%{http_code}' --max-time 15 \
+    -X POST "$ANTHROPIC_BASE_URL/v1/messages" \
+    -H "Authorization: Bearer $ANTHROPIC_AUTH_TOKEN" \
+    -H "anthropic-version: 2023-06-01" \
+    -H "content-type: application/json" \
+    -d '{"model":"claude-sonnet-5","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}' \
+    2>/dev/null || echo "000")
+case "$PROBE_CODE" in
+    200)
+        echo "    AI 服务凭证验证通过。"
+        ;;
+    402)
+        if grep -q '"reason"[[:space:]]*:[[:space:]]*"model_restricted"' "$PROBE_BODY" 2>/dev/null; then
+            whiptail --title "模型配置需更新" --msgbox \
+                "AI 服务返回：模型未授权（不是欠费）。\n\n服务方正同步套餐白名单，请稍后重试。\n若持续出现，请联系服务方刷新您的密钥。" \
+                12 62
+        else
+            whiptail --title "额度提醒" --msgbox \
+                "AI 服务返回：额度不足。\n请登录 tokeneff.com 充值，或联系服务方。" \
+                10 60
+        fi
+        ;;
+    403)
+        whiptail --title "密钥权限待同步" --msgbox \
+            "AI 服务返回：密钥无权访问所选模型。\n这不是登录问题，请勿重新登录。\n请联系服务方刷新密钥的模型白名单。" \
+            12 62
+        ;;
+    401)
+        whiptail --title "凭证失效" --msgbox \
+            "AI 服务凭证已失效或被作废。\n请删除 U盘 config/auth_token 后重新配置，或联系服务方换发。" \
+            10 60
+        ;;
+    *)
+        echo "    （模型探测未通过：HTTP ${PROBE_CODE:-超时}；不影响进入主菜单，稍后可重试）"
+        ;;
+esac
+rm -f "$PROBE_BODY"
 
 # ---------- 第4步：使用说明 ----------
 say "第4步/共5步：使用说明"

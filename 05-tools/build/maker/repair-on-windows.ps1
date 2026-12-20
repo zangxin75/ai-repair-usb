@@ -585,6 +585,10 @@ function Start-NodeAgentSession([string]$Name, [string]$PersonaFile = '') {
     # "Request timed out"，网关日志零 Pi 流量实证）
     $env:ANTHROPIC_API_KEY = $null
     $env:ANTHROPIC_OAUTH_TOKEN = $null
+    # 清掉宿主机模型选择残留（OpenClaw/Pi 不走 ANTHROPIC_MODEL，但宿主机残留可能
+    # 经 settings.json 劫持 Claude Code——见 Claude 启动器段注释）
+    $env:ANTHROPIC_MODEL = $null
+    $env:ANTHROPIC_SMALL_FAST_MODEL = $null
     $env:npm_config_cache = Join-Path $Script:ConfigDir 'npm-cache'
     $stateDir = Join-Path $Script:ConfigDir $Name
     New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
@@ -688,6 +692,12 @@ function Start-ClaudeSession([string]$Mode) {
     # 网关解析顺序未定——赌错就 401。清掉后只发 Bearer，与 5.1「仅 AUTH_TOKEN」设计一致。
     $env:ANTHROPIC_API_KEY = $null
     $env:ANTHROPIC_OAUTH_TOKEN = $null
+    # 清掉宿主机/旧会话残留的模型选择，钉死套餐内模型（2026-11-04 实证：
+    # 客户机 ANTHROPIC_MODEL=deepseek-v4-flash 残留 → 撞套餐白名单 → 402 被支付墙
+    # 包装成「请支付¥5」误导文案；auto 路由命中 key 白名单外模型 → 403 被误分类为
+    # 「sign in」。claude-sonnet-5 经 MODEL_MAP → glm-5.2，在两层白名单内。）
+    $env:ANTHROPIC_MODEL = 'claude-sonnet-5'
+    $env:ANTHROPIC_SMALL_FAST_MODEL = 'claude-sonnet-5'
 
     Initialize-ClaudeConfigDir
 
@@ -756,6 +766,8 @@ function Invoke-ExitCleanup() {
     $env:ANTHROPIC_BASE_URL   = $null
     $env:ANTHROPIC_API_KEY    = $null
     $env:ANTHROPIC_OAUTH_TOKEN = $null
+    $env:ANTHROPIC_MODEL = $null
+    $env:ANTHROPIC_SMALL_FAST_MODEL = $null
     # 删除 %TEMP%\ai-repair\（含 claude 配置临时副本与临时 CLAUDE_CONFIG_DIR 下的会话历史，customer 语义）
     # 0.5.5：先杀残留 node 进程再删；失败重试 3 次；结果如实上报（不再删一半还报"无残留"）
     $tempRemoved = $true
