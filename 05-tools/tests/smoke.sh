@@ -587,7 +587,7 @@ ui_width_scan "$MAKER/repair-on-linux.sh" && ok "repair-on-linux.sh 无未入表
 
 echo
 echo "=== ps1 UI 静态断言（本机无 pwsh：BOM/自举块/键对齐，交互渲染留真机）==="
-for f in repair-on-windows.ps1; do
+for f in repair-on-windows.ps1 usb-v1.0.ps1; do
   [ "$(head -c3 "$MAKER/$f" | od -An -tx1 | tr -d ' ')" = "efbbbf" ] && ok "$f BOM" || bad "$f 缺 BOM"
   grep -q '>>> UI-BLOCK-PS1 v1 >>>' "$MAKER/$f" && ok "$f UI 块" || bad "$f 缺 UI-BLOCK-PS1"
   grep -q 'chcp 65001' "$MAKER/$f" && ok "$f 编码自举" || bad "$f 缺编码自举"
@@ -616,6 +616,9 @@ for pair in "repair-on-linux.sh usb-v1.0.sh"; do
   diff <(extract_blk "$1") <(extract_blk "$2") >/dev/null && ok "sh 块一致: $1=$2" || bad "sh 块不一致: $1 vs $2"
 done
 bash tests/lib-render-check.sh "$MAKER/usb-v1.0.sh" && ok "usb-v1.0.sh 渲染无告警" || bad "usb-v1.0.sh 渲染告警/缺表"
+extract_pblk() { sed -n '/>>> UI-BLOCK-PS1 v1 >>>/,/<<< UI-BLOCK-PS1 <<</p' "$MAKER/$1"; }
+diff <(extract_pblk repair-on-windows.ps1) <(extract_pblk usb-v1.0.ps1) >/dev/null \
+  && ok "ps1 块一致: repair=usb" || bad "ps1 块不一致: repair-on-windows.ps1 vs usb-v1.0.ps1"
 
 echo
 echo "=== 结果：通过 $PASS 项 / 失败 $FAIL 项 ==="

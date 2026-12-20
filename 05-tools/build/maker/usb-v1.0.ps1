@@ -37,12 +37,6 @@
 
 #requires -Version 5.1
 
-# 控制台 UTF-8（中文输出兜底；irm 下载乱码的根治在服务端 charset 响应头）
-try {
-    $OutputEncoding = [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-    chcp 65001 > $null
-} catch { }
-
 # ---------------- 全局常量（集中定义，改这里即可） ----------------
 $Script:ScriptVersion   = '1.7.5'
 $Script:ScriptUrl       = 'https://usb.tokeneff.com/maker/usb-v1.0.ps1'      # 自提权时按版本化 URL 重新下载自身（见下）
@@ -92,6 +86,95 @@ $ProgressPreference    = 'SilentlyContinue'   # BITS 不需要 PS 进度条，�
 
 # ---------------- 工具函数 ----------------
 
+# >>> UI-BLOCK-PS1 v1 >>>
+# 宿主端 UI 适配层（跨脚本逐字节一致，smoke 断言；改块必同步所有宿主 ps1）
+try { $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8; chcp 65001 > $null } catch {}
+$Script:UILang = if ($env:AI_REPAIR_LANG) { $env:AI_REPAIR_LANG } else { 'zh' }
+function Msg([string]$Id) { $t=$Script:Msg[$Script:UILang]; if ($t -and $t.Contains($Id)) { $t[$Id] } else { $Script:Msg['zh'][$Id] } }
+function Write-Step([string]$m) { Write-Host ""; Write-Host "==> $m" -ForegroundColor Cyan }
+function Write-Ok([string]$m)   { Write-Host "    [OK] $m" -ForegroundColor Green }
+function Write-Warn([string]$m) { Write-Host "    [$(Msg 'lbl_warn')] $m" -ForegroundColor Yellow }
+function Write-Fail([string]$m) { Write-Host ""; Write-Host "[$(Msg 'lbl_fail')] $m" -ForegroundColor Red }
+function Get-DisplayWidth([string]$s) { if ([string]::IsNullOrEmpty($s)) { return 0 }; ($s.ToCharArray() | ForEach-Object { $c=[int]$_; if (($c -ge 0x2E80 -and $c -le 0x9FFF) -or ($c -ge 0x3000 -and $c -le 0x303F) -or ($c -ge 0xFF00 -and $c -le 0xFFEF)) {2} else {1} } | Measure-Object -Sum).Sum }
+function Pad-Display([string]$s, [int]$w) { $d=$w-(Get-DisplayWidth $s); if ($d -gt 0) { $s + (' ' * $d) } else { $s } }
+# <<< UI-BLOCK-PS1 <<<
+
+# 表格式契约（同 repair-on-windows.ps1）：每行一键；值内不含游离花括号（{0} 占位符除外）；en 避撇号
+$Script:Msg = @{
+    zh = @{
+        'lbl_warn' = '警告'
+        'lbl_fail' = '失败'
+        'tip_advice' = '建议'
+        'tip_pause_exit' = '按回车键退出'
+        'ask_replug' = '插好 U盘 后按回车继续'
+        'ask_token_cfg' = '是否现在配置 AI 服务（免费，只需邮箱验证）？（y/N）'
+        'ask_email2' = '请输入邮箱'
+        'ask_code2' = '请输入邮箱收到的 6 位验证码'
+        'ask_pwd1' = '设置登录密码（至少 8 位，登录官网查余额用；直接回车跳过）'
+        'ask_pwd2' = '请再次输入密码'
+        'ask_retry' = '是否重试？（Y/n）'
+        'up_warn' = '检测到已制作的本项目U盘：'
+        'up_next' = '  接下来想做什么？'
+        'up_1' = '    [1] 无损升级（推荐）—— 更新脚本/引擎/系统/引导；文件凭证全保留'
+        'up_2' = '    [2] 重新制作 —— 清空重做（走完整流程，含 Windows 镜像与各组件重新勾选）'
+        'up_3' = '    [3] 退出 —— 我其实是想修电脑（双击U盘里的 repair-on-windows.bat）'
+        'ask_upgrade_choice' = '请选择（直接回车 = 1 无损升级）'
+        'ask_which_disk' = '要升级哪一只？（输入编号 1-{0}）'
+        'err_bad_num' = '输入的编号无效。'
+        'adv_bad_num' = '请重新运行并输入列表中的数字编号。'
+        'tip_multi_disk' = '检测到多只合格 U盘，请输入要制作的那只的编号：'
+        'ask_disk_num' = '请输入要制作的 U盘 编号（1-{0}）'
+        'box_up1' = '  无损升级: 磁盘 {0}  |  {1}  |  {2} GB'
+        'box_up2' = '  盘中文件、凭证、配置全部保留；仅更新脚本/引擎/镜像版本。'
+        'ask_upgrade_go' = '回车开始升级（Ctrl+C 取消）'
+        'warn_wipe1' = '  严重警告：制作过程将清空该 U盘 上的全部数据！'
+        'warn_wipe2' = '  目标: 磁盘 {0}  |  {1}  |  {2} GB'
+        'warn_wipe3' = '  该操作不可恢复，请先备份 U盘 中的重要文件。'
+        'ask_yes' = '确认继续请输入大写 YES'
+        'tip_canceled' = '已取消，未对 U盘 做任何修改。'
+        'mkr_title' = '  AI 电脑维修 U盘 一键制作器'
+        'mkr_ver' = '  脚本版本: '
+        'mkr_site' = '  官方发布页: https://tokeneff.com/usb'
+        'mkr_tip1' = '提示: 首行注释含版本号，可与官网 SHA256 / 变更日志核对。'
+    }
+    en = @{
+        'lbl_warn' = 'WARN'
+        'lbl_fail' = 'FAIL'
+        'tip_advice' = 'Advice'
+        'tip_pause_exit' = 'Press Enter to exit'
+        'ask_replug' = 'Press Enter after re-plugging the USB'
+        'ask_token_cfg' = 'Configure AI service now (free, email verification only)? (y/N)'
+        'ask_email2' = 'Enter email'
+        'ask_code2' = 'Enter the 6-digit code from the email'
+        'ask_pwd1' = 'Set a login password (>=8 chars, for tokeneff.com; Enter to skip)'
+        'ask_pwd2' = 'Enter the password again'
+        'ask_retry' = 'Retry? (Y/n)'
+        'up_warn' = 'Detected an already-made AI-repair USB:'
+        'up_next' = '  What next?'
+        'up_1' = '    [1] Lossless upgrade (recommended): scripts/engine/loader; files kept'
+        'up_2' = '    [2] Remake - wipe and rebuild (full flow, re-pick image and components)'
+        'up_3' = '    [3] Exit - I want to repair instead (run repair-on-windows.bat on USB)'
+        'ask_upgrade_choice' = 'Choose (Enter = 1 lossless upgrade)'
+        'ask_which_disk' = 'Upgrade which one? (number 1-{0})'
+        'err_bad_num' = 'Invalid number.'
+        'adv_bad_num' = 'Rerun and enter a number from the list.'
+        'tip_multi_disk' = 'Multiple eligible USB drives detected; pick one to write:'
+        'ask_disk_num' = 'Enter the USB number to write (1-{0})'
+        'box_up1' = '  Lossless upgrade: disk {0}  |  {1}  |  {2} GB'
+        'box_up2' = '  Files, credentials and config stay; only scripts/engine/image update.'
+        'ask_upgrade_go' = 'Press Enter to start upgrading (Ctrl+C to cancel)'
+        'warn_wipe1' = '  WARNING: this will ERASE ALL DATA on that USB drive!'
+        'warn_wipe2' = '  Target: disk {0}  |  {1}  |  {2} GB'
+        'warn_wipe3' = '  Irreversible - back up important files first.'
+        'ask_yes' = 'Type uppercase YES to confirm'
+        'tip_canceled' = 'Canceled; the USB was not modified.'
+        'mkr_title' = '  AI Repair USB One-Click Maker'
+        'mkr_ver' = '  Script version: '
+        'mkr_site' = '  Official site: https://tokeneff.com/usb'
+        'mkr_tip1' = 'Tip: first comment line holds the version; check site SHA256 / changelog.'
+    }
+}
+
 # 1.3.9 分步计时：Write-Step 是所有阶段的统一入口，在此记录各阶段耗时，
 # 结束时打印汇总表（诊断「首次制盘 20+ 分钟花在哪」；重跑时跳过的阶段自然计 0）
 $Script:StepTimings = [System.Collections.Generic.List[object]]::new()
@@ -118,16 +201,13 @@ function Show-StepTimingSummary {
         if ($t.elapsed) { Write-Host ("  {0,-6}  {1}" -f $t.elapsed, $t.label) }
     }
 }
-function Write-Ok([string]$msg)   { Write-Host "    [OK] $msg" -ForegroundColor Green }
-function Write-Warn([string]$msg) { Write-Host "    [警告] $msg" -ForegroundColor Yellow }
-function Write-Fail([string]$msg) { Write-Host "" ; Write-Host "[失败] $msg" -ForegroundColor Red }
 
 function Die([string]$msg, [string]$advice) {
     Write-Fail $msg
-    if ($advice) { Write-Host "建议: $advice" -ForegroundColor Yellow }
+    if ($advice) { Write-Host ("$(Msg 'tip_advice'): $advice") -ForegroundColor Yellow }
     Show-StepTimingSummary   # 1.3.9：失败退出也给出耗时表，便于定位卡在哪个阶段
     Write-Host ""
-    Read-Host '按回车键退出'
+    Read-Host (Msg 'tip_pause_exit')
     exit 1
 }
 
@@ -293,7 +373,7 @@ function Wait-UsbReturn {
     $nonce = $Script:SessionNonce
     if (-not $nonce -and (Test-Path $nonceLocal)) { $nonce = (Get-Content $nonceLocal -Raw).Trim() }
     while ($true) {
-        Read-Host '插好 U盘 后按回车继续'
+        Read-Host (Msg 'ask_replug')
         foreach ($d in (Get-Disk | Where-Object { $_.BusType -eq 'USB' } -ErrorAction SilentlyContinue)) {
             foreach ($p in (Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue)) {
                 if (-not $p.DriveLetter) { continue }
@@ -472,7 +552,7 @@ function Initialize-UsbToken([string]$Root) {
         return
     }
     Write-Host ''
-    $ans = Read-Host '是否现在配置 AI 服务（免费，只需邮箱验证）？（y/N）'
+    $ans = Read-Host (Msg 'ask_token_cfg')
     if ($ans -ne 'y' -and $ans -ne 'Y') {
         Write-Warn '已跳过。开机进入维修系统后也会引导您完成配置。'
         return
@@ -480,19 +560,19 @@ function Initialize-UsbToken([string]$Root) {
     # 首次 + 最多 2 次重试；仍失败不阻塞制作
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         try {
-            $email = Read-Host '请输入邮箱'
+            $email = Read-Host (Msg 'ask_email2')
             if ([string]::IsNullOrWhiteSpace($email)) { throw '邮箱不能为空' }
             Invoke-PortalJson -Path '/activate/request-code' -Body (@{ email = $email } | ConvertTo-Json) | Out-Null
             Write-Ok "验证码已发送到邮箱（10 分钟内有效）"
-            $code = Read-Host '请输入邮箱收到的 6 位验证码'
+            $code = Read-Host (Msg 'ask_code2')
             if ($code -notmatch '^\d{6}$') { throw '验证码应为 6 位数字' }
             # v0.3.1：顺手设置登录密码 → 用户可凭邮箱+密码登录 tokeneff.com 查余额/管理 Key。
             # PS 5.1 的 Read-Host 无 -Mask 参数，密码会回显——用户自己机器上可接受。
             Write-Host '    提示：若该邮箱已注册过官网账号，此密码将同步修改其登录密码。' -ForegroundColor Yellow
-            $pwd1 = Read-Host '设置登录密码（至少 8 位，登录官网 tokeneff.com 查余额用；直接回车跳过）'
+            $pwd1 = Read-Host (Msg 'ask_pwd1')
             if (-not [string]::IsNullOrWhiteSpace($pwd1)) {
                 if ($pwd1.Length -lt 8) { throw '密码至少 8 位' }
-                $pwd2 = Read-Host '请再次输入密码'
+                $pwd2 = Read-Host (Msg 'ask_pwd2')
                 if ($pwd1 -ne $pwd2) { throw '两次输入的密码不一致' }
             } else { $pwd1 = $null }
             $verifyBody = @{ email = $email; code = $code }
@@ -508,7 +588,7 @@ function Initialize-UsbToken([string]$Root) {
         } catch {
             Write-Warn "配置失败（第 $attempt 次尝试）: $($_.Exception.Message)"
             if ($attempt -lt 3) {
-                $retry = Read-Host '是否重试？（Y/n）'
+                $retry = Read-Host (Msg 'ask_retry')
                 if ($retry -eq 'n' -or $retry -eq 'N') { break }
             }
         }
@@ -519,12 +599,12 @@ function Initialize-UsbToken([string]$Root) {
 # ---------------- 0. 版本输出（供应链自检，§2.5.5-③） ----------------
 Write-Host ""
 Write-Host "===============================================" -ForegroundColor Cyan
-Write-Host "  AI 电脑维修 U盘 一键制作器" -ForegroundColor Cyan
-Write-Host "  脚本版本: $Script:ScriptVersion" -ForegroundColor Cyan
-Write-Host "  官方发布页: https://tokeneff.com/usb" -ForegroundColor Cyan
+Write-Host (Msg 'mkr_title') -ForegroundColor Cyan
+Write-Host ((Msg 'mkr_ver') + $Script:ScriptVersion) -ForegroundColor Cyan
+Write-Host (Msg 'mkr_site') -ForegroundColor Cyan
 Write-Host "===============================================" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "提示: 本脚本首行注释亦含版本号，可与官网公布的 SHA256 / 变更日志核对。"
+Write-Host (Msg 'mkr_tip1')
 
 # ---------------- 1. 管理员权限自检（自提权） ----------------
 $currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -578,24 +658,24 @@ try {
 } catch { }
 $upgradeMode = $false; $upgradeRoot = $null
 if ($madeUsbRoots.Count -gt 0) {
-    Write-Warn '检测到已制作的本项目U盘：'
+    Write-Warn (Msg 'up_warn')
     foreach ($r in $madeUsbRoots) { Write-Host "      · $r" }
     Write-Host ''
-    Write-Host '  接下来想做什么？'
-    Write-Host '    [1] 无损升级（推荐）—— 更新脚本/AI引擎/维修系统/Ventoy引导；凭证、配置、盘中文件全保留'
-    Write-Host '    [2] 重新制作 —— 清空重做（走完整流程，含 Windows 镜像与各组件重新勾选）'
-    Write-Host '    [3] 退出 —— 我其实是想修电脑（双击U盘里的 repair-on-windows.bat）'
-    $auditAns = (Read-Host '请选择（直接回车 = 1 无损升级）').Trim()
+    Write-Host (Msg 'up_next')
+    Write-Host (Msg 'up_1')
+    Write-Host (Msg 'up_2')
+    Write-Host (Msg 'up_3')
+    $auditAns = (Read-Host (Msg 'ask_upgrade_choice')).Trim()
     if ([string]::IsNullOrWhiteSpace($auditAns)) { $auditAns = '1' }
     switch ($auditAns) {
         '1' {
             $upgradeMode = $true
             if (@($madeUsbRoots).Count -gt 1) {
                 for ($k = 0; $k -lt $madeUsbRoots.Count; $k++) { Write-Host ("      [{0}] {1}" -f ($k + 1), $madeUsbRoots[$k]) }
-                $sel = (Read-Host "要升级哪一只？（输入编号 1-$($madeUsbRoots.Count)）").Trim()
+                $sel = (Read-Host ((Msg 'ask_which_disk') -f $madeUsbRoots.Count)).Trim()
                 $selNum = 0
                 if (-not [int]::TryParse($sel, [ref]$selNum) -or $selNum -lt 1 -or $selNum -gt $madeUsbRoots.Count) {
-                    Die '输入的编号无效。' '请重新运行本脚本并输入列表中的数字编号。'
+                    Die (Msg 'err_bad_num') (Msg 'adv_bad_num')
                 }
                 $upgradeRoot = "$($madeUsbRoots[$selNum - 1])"
             } else {
@@ -610,7 +690,7 @@ if ($madeUsbRoots.Count -gt 0) {
             $r0 = @($madeUsbRoots)[0]
             Write-Host ''
             Write-Host "要修电脑，请运行:  $r0\repair-on-windows.ps1" -ForegroundColor Green
-            Read-Host '按回车键退出'
+            Read-Host (Msg 'tip_pause_exit')
             exit 0
         }
         default {
@@ -685,17 +765,17 @@ if ($candidates.Count -eq 0) {
     Write-Host ("检测到唯一合格 U盘，已自动选中：磁盘 {0}  |  {1}  |  {2} GB" -f $targetDisk.Number, $targetDisk.FriendlyName, $sizeGB) -ForegroundColor Green
 } else {
     # 多只合格 U盘 → 必须人工指定（自动选择无从判断用户意图）
-    Write-Host '检测到多只合格 U盘，请输入要制作的那只的编号：' -ForegroundColor White
+    Write-Host (Msg 'tip_multi_disk') -ForegroundColor White
     for ($k = 0; $k -lt $candidates.Count; $k++) {
         $d = $candidates[$k]
         $sizeGB = [math]::Round($d.Size / 1GB, 1)
         Write-Host ("  [{0}] 磁盘 {1}  |  {2}  |  {3} GB" -f ($k + 1), $d.Number, $d.FriendlyName, $sizeGB)
     }
     Write-Host ""
-    $sel = Read-Host "请输入要制作的 U盘 编号（1-$($candidates.Count)）"
+    $sel = Read-Host ((Msg 'ask_disk_num') -f $candidates.Count)
     $selNum = 0
     if (-not [int]::TryParse($sel, [ref]$selNum) -or $selNum -lt 1 -or $selNum -gt $candidates.Count) {
-        Die '输入的编号无效。' '请重新运行并输入列表中的数字编号。'
+        Die (Msg 'err_bad_num') (Msg 'adv_bad_num')
     }
     $targetDisk = $candidates[$selNum - 1]
 }
@@ -709,18 +789,18 @@ if ($targetDisk.Size -lt ($Script:MinBaseGB * 1GB)) {
 Write-Host ""
 if ($upgradeMode) {
     Write-Host '================================================' -ForegroundColor Green
-    Write-Host ("  无损升级: 磁盘 {0}  |  {1}  |  {2} GB" -f $targetDisk.Number, $targetDisk.FriendlyName, $sizeGB) -ForegroundColor Green
-    Write-Host '  盘中文件、凭证、配置全部保留；仅更新脚本/引擎/镜像版本。' -ForegroundColor Green
+    Write-Host ((Msg 'box_up1') -f $targetDisk.Number, $targetDisk.FriendlyName, $sizeGB) -ForegroundColor Green
+    Write-Host (Msg 'box_up2') -ForegroundColor Green
     Write-Host '================================================' -ForegroundColor Green
-    Read-Host '回车开始升级（Ctrl+C 取消）' | Out-Null
+    Read-Host (Msg 'ask_upgrade_go') | Out-Null
 } else {
     Write-Host '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!' -ForegroundColor Red
-    Write-Host '  严重警告：制作过程将清空该 U盘 上的全部数据！' -ForegroundColor Red
-    Write-Host ("  目标: 磁盘 {0}  |  {1}  |  {2} GB" -f $targetDisk.Number, $targetDisk.FriendlyName, $sizeGB) -ForegroundColor Red
-    Write-Host '  该操作不可恢复，请先备份 U盘 中的重要文件。' -ForegroundColor Red
+    Write-Host (Msg 'warn_wipe1') -ForegroundColor Red
+    Write-Host ((Msg 'warn_wipe2') -f $targetDisk.Number, $targetDisk.FriendlyName, $sizeGB) -ForegroundColor Red
+    Write-Host (Msg 'warn_wipe3') -ForegroundColor Red
     Write-Host '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!' -ForegroundColor Red
-    $confirm = Read-Host '确认继续请输入大写 YES'
-    if ($confirm -ne 'YES') { Write-Host '已取消，未对 U盘 做任何修改。'; exit 0 }
+    $confirm = Read-Host (Msg 'ask_yes')
+    if ($confirm -ne 'YES') { Write-Host (Msg 'tip_canceled'); exit 0 }
 }
 
 # ---------------- 5. Win ISO 选择（默认全选推荐，可跳过；升级模式跳过不动盘上镜像） ----------------
@@ -850,7 +930,7 @@ while ($true) {
     $tips | ForEach-Object { Write-Host "    - $_" -ForegroundColor Yellow }
     $rc = (Read-Host '输入 C 继续（空间不足风险自负）/ R 重新勾选 / 其他任意键退出').Trim().ToUpper()
     if ($rc -eq 'C') { break }
-    if ($rc -ne 'R') { Write-Host '已取消，未对 U盘 做任何修改。'; exit 0 }
+    if ($rc -ne 'R') { Write-Host (Msg 'tip_canceled'); exit 0 }
     # R → 回到勾选循环
 }
 }
