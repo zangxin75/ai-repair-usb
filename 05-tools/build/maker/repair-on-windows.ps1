@@ -54,24 +54,137 @@ function Write-Fail([string]$m) { Write-Host ""; Write-Host "[$(Msg 'lbl_fail')]
 function Get-DisplayWidth([string]$s) { if ([string]::IsNullOrEmpty($s)) { return 0 }; ($s.ToCharArray() | ForEach-Object { $c=[int]$_; if (($c -ge 0x2E80 -and $c -le 0x9FFF) -or ($c -ge 0x3000 -and $c -le 0x303F) -or ($c -ge 0xFF00 -and $c -le 0xFFEF)) {2} else {1} } | Measure-Object -Sum).Sum }
 function Pad-Display([string]$s, [int]$w) { $d=$w-(Get-DisplayWidth $s); if ($d -gt 0) { $s + (' ' * $d) } else { $s } }
 # <<< UI-BLOCK-PS1 <<<
-# 表格式契约（smoke 深度感知解析互锁）：每行一键 'key' = 'value'，值内不含 '{' / '}'；
-# en 值避免撇号（Don't → Do not），或整值改双引号包裹——防 '' 干扰键正则
+# 表格式契约（smoke 深度感知解析互锁）：每行一键 'key' = 'value'，值内不含 '{' / '}'（参数占位符 {0} 除外）；
+# en 值避免撇号（Don't → Do not）；ps1 占位符用 {0} 格式（调用方 -f），与 sh 侧 %s 语义同、写法异。
+# 主干覆盖纪律（设计 §4）：菜单/提示/错误/确认全入表；状态流水（Write-Ok 进度类）保留中文不入表。
 $Script:Msg = @{
     zh = @{
         'lbl_warn' = '警告'
         'lbl_fail' = '失败'
+        'tip_advice' = '建议'
+        'tip_pause_exit' = '按回车键退出'
+        'tip_pause_back' = '按回车键返回'
+        'menu_pick' = '请输入编号'
+        'ask_email' = '邮箱地址'
+        'ask_promo_d1' = '推广码（直接回车使用默认值 '
+        'ask_promo_d2' = '）'
+        'ask_promo_s' = '推广码（可留空直接回车跳过）'
+        'ask_code' = '请输入收到的 6 位验证码（直接回车放弃）'
+        'ban_title' = '  AI 电脑维修U盘 · Windows 在线维修（场景③）'
+        'ban_ver' = '  启动器版本: '
+        'ban_site' = '  官方发布页: https://tokeneff.com/usb'
+        'off_1' = ' 兜底方案：请用此U盘重启电脑进入维修系统（场景②离线维修），'
+        'off_2' = ' 开机按启动菜单键(F12/F9/Esc)选择 U盘 启动，'
+        'off_3' = ' 无需在 Windows 内安装任何软件，也不依赖网络网关。'
+        'tip_upgrade1' = '    升级 / 购买入口: '
+        'tip_upgrade2' = '    升级 / 购买入口: https://tokeneff.com （U盘未预置升级 URL 文件）'
+        'tip_after_upgrade' = '    升级套餐后即可继续使用，无任何隐性降速。'
+        'warn_exhausted' = '本周免费额度已用完。'
+        'warn_low' = '本周额度已不足 10%（剩余 {0} token），请合理安排使用或提前升级。'
+        'warn_low_gate' = '本周额度已不足 10%（剩余 {0} token），请合理安排使用。'
+        'warn_exhausted_repair' = '本周免费额度已用完，无法进入维修会话。'
+        'warn_exhausted_office' = '本周免费额度已用完，无法进入办公助手会话。'
+        'warn_exhausted_code' = '本周免费额度已用完，无法进入编码会话。'
+        'warn_pipe_admin' = '当前以管道方式运行，无法自动提权，本次仅允许只读诊断类任务。'
+        'warn_uac_ask' = '维修操作需要管理员权限，正在请求提权（UAC 弹窗请点「是」）...'
+        'warn_uac_cancel' = '用户取消了管理员授权 —— 本次仅允许只读诊断类任务。'
+        'warn_repair_admin' = '维修会话需要管理员权限。请回上级菜单重选「维修模式」并同意 UAC。'
+        'warn_no_codex' = '此盘未安装 Codex CLI（制作时未勾选）。重跑制作命令可补装。'
+        'warn_no_openclaw' = '此盘未安装 OpenClaw（制作时未勾选）。重跑制作命令可补装。'
+        'warn_invalid' = '输入无效。'
+        'warn_invalid_04' = '输入无效，请输入 0-4 的编号。'
+        'warn_invalid_06' = '输入无效，请输入 0-6 的编号。'
+        'menu_mode_title' = '---------------- 模式菜单 ----------------'
+        'menu_m1' = '  [1] 维修模式（Claude · 需管理员权限，处理系统级问题）'
+        'menu_m2' = '  [2] 办公 / 轻编码（推荐 Pi · 无需提权，写文档/表格/文案/轻量编码）'
+        'menu_m2_nopi' = '；未装 Pi，本次用 Claude'
+        'menu_m3' = '  [3] 查询余额 / 管理账号'
+        'menu_m4' = '  [4] Codex CLI（命令行 AI 助手，OpenAI 风格）'
+        'menu_m4_off' = '  [4] Codex CLI（未安装，重跑制作命令可补装）'
+        'menu_m5' = '  [5] OpenClaw（个人 AI 助理）'
+        'menu_m5_nonode' = '（Node 运行时缺失，重跑制作命令可补装）'
+        'menu_m5_off' = '  [5] OpenClaw（未安装，重跑制作命令可补装）'
+        'menu_m6' = '  [6] 编码模式（Claude · 软件开发/脚本，无需提权；轻编码/办公走 [2] Pi）'
+        'menu_m0' = '  [0] 退出（清理本机临时文件）'
+        'sub_title' = '---------------- 维修模式 ----------------'
+        'sub_1' = '  [1] 只读诊断（收集信息 + 给出建议，不改系统）'
+        'sub_2a' = '  [2] 维修会话（需管理员权限，已具备）'
+        'sub_2b' = '  [2] 维修会话（不可用：未获管理员权限，请退回重选并同意 UAC）'
+        'sub_3' = '  [3] 余额查询'
+        'sub_4' = '  [4] U盘插入自动弹出（本机记忆，当前：{0}）'
+        'sub_on' = '已开启'
+        'sub_state_off' = '未开启'
+        'sub_0' = '  [0] 返回上级菜单'
+        'toggle_off' = '已关闭：本机插入这只U盘不再自动弹出。'
+        'toggle_on' = '已开启：本机插入这只U盘（按卷序列号识别）将自动弹出启动页。'
     }
     en = @{
         'lbl_warn' = 'WARN'
         'lbl_fail' = 'FAIL'
+        'tip_advice' = 'Advice'
+        'tip_pause_exit' = 'Press Enter to exit'
+        'tip_pause_back' = 'Press Enter to return'
+        'menu_pick' = 'Enter number'
+        'ask_email' = 'Email'
+        'ask_promo_d1' = 'Promo code (Enter to keep default '
+        'ask_promo_d2' = ')'
+        'ask_promo_s' = 'Promo code (Enter to skip)'
+        'ask_code' = 'Enter the 6-digit code (Enter to give up)'
+        'ban_title' = '  AI Repair USB - Windows Online Repair'
+        'ban_ver' = '  Launcher version: '
+        'ban_site' = '  Official site: https://tokeneff.com/usb'
+        'off_1' = ' Fallback: reboot from this USB into the offline repair system,'
+        'off_2' = ' press the boot-menu key (F12/F9/Esc) and pick the USB drive.'
+        'off_3' = ' Nothing to install on Windows; no gateway needed.'
+        'tip_upgrade1' = '    Upgrade / purchase: '
+        'tip_upgrade2' = '    Upgrade / purchase: https://tokeneff.com (no upgrade URL on USB)'
+        'tip_after_upgrade' = '    Upgrade the plan to continue; no hidden throttling.'
+        'warn_exhausted' = 'The free weekly quota is used up.'
+        'warn_low' = 'Under 10% of the weekly quota left ({0} tokens); plan usage or upgrade.'
+        'warn_low_gate' = 'Under 10% of the weekly quota left ({0} tokens); plan your usage.'
+        'warn_exhausted_repair' = 'Weekly free quota used up; cannot enter the repair session.'
+        'warn_exhausted_office' = 'Weekly free quota used up; cannot enter the office session.'
+        'warn_exhausted_code' = 'Weekly free quota used up; cannot enter the coding session.'
+        'warn_pipe_admin' = 'Running from a pipe; cannot self-elevate - read-only diagnosis only.'
+        'warn_uac_ask' = 'Repair needs admin; requesting elevation (click Yes in the UAC prompt) ...'
+        'warn_uac_cancel' = 'Admin not granted - read-only diagnosis only this time.'
+        'warn_repair_admin' = 'Needs admin. Enter 0 to go back, re-pick Repair mode, accept UAC.'
+        'warn_no_codex' = 'No Codex CLI on this USB (unchecked at build). Rerun maker to add.'
+        'warn_no_openclaw' = 'No OpenClaw on this USB (unchecked at build). Rerun maker to add.'
+        'warn_invalid' = 'Invalid input.'
+        'warn_invalid_04' = 'Invalid input; enter a number 0-4.'
+        'warn_invalid_06' = 'Invalid input; enter a number 0-6.'
+        'menu_mode_title' = '---------------- Mode Menu ----------------'
+        'menu_m1' = '  [1] Repair mode (Claude; needs admin for system-level fixes)'
+        'menu_m2' = '  [2] Office / light coding (Pi recommended, no elevation)'
+        'menu_m2_nopi' = '; Pi missing, using Claude this time'
+        'menu_m3' = '  [3] Balance / account'
+        'menu_m4' = '  [4] Codex CLI (OpenAI-style coding agent)'
+        'menu_m4_off' = '  [4] Codex CLI (not installed; rerun maker to add)'
+        'menu_m5' = '  [5] OpenClaw (personal AI assistant)'
+        'menu_m5_nonode' = ' (Node runtime missing; rerun maker to add)'
+        'menu_m5_off' = '  [5] OpenClaw (not installed; rerun maker to add)'
+        'menu_m6' = '  [6] Coding mode (Claude; dev/scripts, no elevation; light work use [2] Pi)'
+        'menu_m0' = '  [0] Exit (clean up local temp files)'
+        'sub_title' = '---------------- Repair Mode ----------------'
+        'sub_1' = '  [1] Read-only diagnosis (collect info & advise; no changes)'
+        'sub_2a' = '  [2] Repair session (admin rights ready)'
+        'sub_2b' = '  [2] Repair session (unavailable: needs admin; go back, accept UAC)'
+        'sub_3' = '  [3] Balance query'
+        'sub_4' = '  [4] Auto-launch on USB insert (this PC, now: {0})'
+        'sub_on' = 'ON'
+        'sub_state_off' = 'OFF'
+        'sub_0' = '  [0] Back to menu above'
+        'toggle_off' = 'Off: this USB will no longer auto-launch on insert.'
+        'toggle_on' = 'On: inserting this USB (by volume serial) will auto-launch the start page.'
     }
 }
 
 function Die([string]$msg, [string]$advice) {
     Write-Fail $msg
-    if ($advice) { Write-Host "建议: $advice" -ForegroundColor Yellow }
+    if ($advice) { Write-Host ("$(Msg 'tip_advice'): $advice") -ForegroundColor Yellow }
     Write-Host ""
-    Read-Host '按回车键退出'
+    Read-Host (Msg 'tip_pause_exit')
     exit 1
 }
 
@@ -79,9 +192,9 @@ function Die([string]$msg, [string]$advice) {
 function Show-OfflineFallback() {
     Write-Host ""
     Write-Host '-----------------------------------------------------------' -ForegroundColor Yellow
-    Write-Host ' 兜底方案：请用此U盘重启电脑进入维修系统（场景②离线维修），' -ForegroundColor Yellow
-    Write-Host ' 开机按启动菜单键(F12/F9/Esc)选择 U盘 启动，' -ForegroundColor Yellow
-    Write-Host ' 无需在 Windows 内安装任何软件，也不依赖网络网关。' -ForegroundColor Yellow
+    Write-Host (Msg 'off_1') -ForegroundColor Yellow
+    Write-Host (Msg 'off_2') -ForegroundColor Yellow
+    Write-Host (Msg 'off_3') -ForegroundColor Yellow
     Write-Host '-----------------------------------------------------------' -ForegroundColor Yellow
 }
 
@@ -272,9 +385,9 @@ function Invoke-Activation() {
     # 可选推广码（conf 有则作默认值，回车跳过）
     $promo = ''
     $prompt = if ([string]::IsNullOrWhiteSpace($Script:PromoDefault)) {
-        '推广码（可留空直接回车跳过）'
+        (Msg 'ask_promo_s')
     } else {
-        "推广码（直接回车使用默认值 $($Script:PromoDefault)）"
+        ((Msg 'ask_promo_d1') + $Script:PromoDefault + (Msg 'ask_promo_d2'))
     }
     $promoInput = Read-Host $prompt
     if (-not [string]::IsNullOrWhiteSpace($promoInput)) { $promo = $promoInput.Trim() }
@@ -330,11 +443,11 @@ function Show-UpgradeHint() {
     if (Test-Path $p) {
         $url = (Get-Content $p -Raw -ErrorAction SilentlyContinue)
         if (-not [string]::IsNullOrWhiteSpace($url)) {
-            Write-Host "    升级 / 购买入口: $($url.Trim())" -ForegroundColor Yellow
+            Write-Host ((Msg 'tip_upgrade1') + $url.Trim()) -ForegroundColor Yellow
             return
         }
     }
-    Write-Host '    升级 / 购买入口: https://tokeneff.com （U盘未预置升级 URL 文件）' -ForegroundColor Yellow
+    Write-Host (Msg 'tip_upgrade2') -ForegroundColor Yellow
 }
 
 # ---------------- 8. 余额查询与终端内邮箱验证（R22-R26：方案 5.4/5.5） ----------------
@@ -358,7 +471,7 @@ function Get-Balance([string]$Key) {
 function Invoke-EmailVerification([string]$Key) {
     Write-Step '本U盘用量已触发邮箱验证（免费额度辅助风控）'
     Write-Host '    请输入您的邮箱收取验证码（验证一次后解除后续验证要求，限额不变）。'
-    $email = (Read-Host '邮箱地址').Trim()
+    $email = (Read-Host (Msg 'ask_email')).Trim()
     if ([string]::IsNullOrWhiteSpace($email)) {
         Write-Warn '未输入邮箱，本次无法进入维修会话。'
         return $false
@@ -377,7 +490,7 @@ function Invoke-EmailVerification([string]$Key) {
         else { Write-Warn "验证码发送失败: $($_.Exception.Message)" }
         return $false
     }
-    $code = (Read-Host '请输入收到的 6 位验证码（直接回车放弃）').Trim()
+    $code = (Read-Host (Msg 'ask_code')).Trim()
     if ([string]::IsNullOrWhiteSpace($code)) { return $false }
     $confirmUrl = $verifyUrl + '/confirm'
     try {
@@ -459,10 +572,12 @@ function Install-Claude() {
     }
     # 3 次均失败 → 常见原因中文诊断指引（方案 5.3 第 2 步）
     Write-Fail 'claude 在线安装多次失败，请依次排查以下常见原因：'
-    Write-Host '  1) 安全软件拦截: 360/火绒/Defender 可能拦截 PowerShell 下载执行，请将 powershell.exe 加入白名单后重试' -ForegroundColor Yellow
-    Write-Host '  2) 代理网络: 若电脑需代理上网，请先配置系统代理（或 $env:HTTPS_PROXY）后重试' -ForegroundColor Yellow
+    Write-Host '  1) 安全软件拦截: 360/火绒/Defender 可能拦截 PowerShell 下载执行，' -ForegroundColor Yellow
+    Write-Host '     请将 powershell.exe 加入白名单后重试' -ForegroundColor Yellow
+    Write-Host '  2) 代理网络: 需代理上网请先配系统代理（或 $env:HTTPS_PROXY）后重试' -ForegroundColor Yellow
     Write-Host '  3) 磁盘空间: 请确认系统盘剩余空间大于 1GB' -ForegroundColor Yellow
-    Write-Host '  4) 执行策略: 以管理员运行 powershell 执行 Set-ExecutionPolicy RemoteSigned 后重试' -ForegroundColor Yellow
+    Write-Host '  4) 执行策略: 以管理员运行 powershell 执行' -ForegroundColor Yellow
+    Write-Host '     Set-ExecutionPolicy RemoteSigned 后重试' -ForegroundColor Yellow
     Show-OfflineFallback
     Die 'claude 安装失败，无法进行 Windows 在线维修。' '请按上方指引排查后重试，或直接用U盘离线维修（场景②），无需在 Windows 内安装任何软件。'
 }
@@ -509,18 +624,18 @@ function Start-CodexSession() {
     $codexExe = Join-Path $Script:UsbRoot 'bin\codex.exe'
     if (-not (Test-Path $codexExe)) {
         Write-Warn 'bin\codex.exe 缺失（下载失败或已被删除）。重跑制作命令可补装。'
-        Read-Host '按回车键返回' | Out-Null
+        Read-Host (Msg 'tip_pause_back') | Out-Null
         return
     }
     $codexHome = Join-Path $Script:ConfigDir 'codex'
     if (-not (Test-Path (Join-Path $codexHome 'config.toml'))) {
         Write-Warn "config\codex\config.toml 缺失，无法启动 Codex。重跑制作命令可补装。"
-        Read-Host '按回车键返回' | Out-Null
+        Read-Host (Msg 'tip_pause_back') | Out-Null
         return
     }
     if ([string]::IsNullOrWhiteSpace($Script:AuthKey)) {
         Write-Warn '未获取到凭证（auth_token），无法启动 Codex。请先经「查询余额 / 管理账号」完成激活。'
-        Read-Host '按回车键返回' | Out-Null
+        Read-Host (Msg 'tip_pause_back') | Out-Null
         return
     }
     # 环境注入：key 仅进本进程环境，不落盘（功能 4 BYOK；同 Start-ClaudeSession 语义）
@@ -567,7 +682,7 @@ function Start-NodeAgentSession([string]$Name, [string]$PersonaFile = '') {
     $nodeExe = Join-Path $Script:UsbRoot 'bin\node\node.exe'
     if (-not (Test-Path $nodeExe)) {
         Write-Warn 'bin\node\node.exe 缺失（Node 运行时未安装或已损坏）。重跑制作命令可补装。'
-        Read-Host '按回车键返回' | Out-Null
+        Read-Host (Msg 'tip_pause_back') | Out-Null
         return
     }
     if ($Name -eq 'openclaw') {
@@ -580,7 +695,7 @@ function Start-NodeAgentSession([string]$Name, [string]$PersonaFile = '') {
     }
     if (-not (Test-Path $entry)) {
         Write-Warn "入口缺失（$entry）。重跑制作命令可补装。"
-        Read-Host '按回车键返回' | Out-Null
+        Read-Host (Msg 'tip_pause_back') | Out-Null
         return
     }
     # settings.conf 的 AUTH_TOKEN 允许缺失（老盘手工补的骨架无此键），回退读 auth_token 文件
@@ -588,7 +703,7 @@ function Start-NodeAgentSession([string]$Name, [string]$PersonaFile = '') {
     if ([string]::IsNullOrWhiteSpace($token)) { $token = Read-AuthToken }
     if ([string]::IsNullOrWhiteSpace($token)) {
         Write-Warn '未获取到凭证（auth_token），无法启动。请先经「查询余额 / 管理账号」完成激活。'
-        Read-Host '按回车键返回' | Out-Null
+        Read-Host (Msg 'tip_pause_back') | Out-Null
         return
     }
     $binDir = Join-Path $Script:UsbRoot 'bin'
@@ -694,7 +809,7 @@ function Start-ClaudeSession([string]$Mode) {
     # 制作时明确未勾选 Claude 的盘：不触发在线安装回落，仅提示补装（P-A A2）
     if ($Script:ClaudeDeclined) {
         Write-Warn '此盘未安装 Claude 引擎（制作时未勾选）。重跑制作命令可补装。'
-        Read-Host '按回车键返回' | Out-Null
+        Read-Host (Msg 'tip_pause_back') | Out-Null
         return
     }
     # 环境变量注入：key 仅进本进程环境，不落盘（功能 4 BYOK）
@@ -761,7 +876,8 @@ function Start-ClaudeSession([string]$Mode) {
         # 编码模式（0.5.2）：主力编码用 Claude（重编码/工程级任务），无需提权
         # 0.5.3：编码场景授予完全控制（跳过权限确认，工程级连续作业不被打断）
         Write-Step '启动编码会话（软件开发 / 脚本编写，完全控制权限，退出会话后返回本菜单）'
-        Write-Host '    [权限] 已授完全控制（--dangerously-skip-permissions）：文件读写/命令执行不再逐条确认' -ForegroundColor Yellow
+        Write-Host '    [权限] 已授完全控制（--dangerously-skip-permissions）：' -ForegroundColor Yellow
+        Write-Host '    文件读写/命令执行不再逐条确认' -ForegroundColor Yellow
         $claudeArgs += '--dangerously-skip-permissions'
     } else {
         Write-Step '启动维修会话（退出会话后返回本菜单）'
@@ -819,7 +935,7 @@ function Invoke-ExitCleanup() {
     Write-Host '===============================================' -ForegroundColor Green
     Write-Host '  感谢使用 AI 电脑维修U盘，再见！' -ForegroundColor Green
     Write-Host '===============================================' -ForegroundColor Green
-    Read-Host '按回车键退出'
+    Read-Host (Msg 'tip_pause_exit')
     exit 0
 }
 
@@ -874,7 +990,8 @@ function Update-SelfFromManifest {
     # ── 第一层：启动器本体更新（有新版：校验 + 两段式替换 + 自重启） ──
     try {
         if ($m.launcher -and $m.launcher.version -and ([version]$m.launcher.version -gt [version]$Script:ScriptVersion)) {
-            Write-Host "  发现启动器新版本 $($m.launcher.version)（当前 $Script:ScriptVersion），正在升级 ..." -ForegroundColor Yellow
+            Write-Host "  发现启动器新版本 $($m.launcher.version)（当前 $Script:ScriptVersion），" -ForegroundColor Yellow
+    Write-Host "  正在升级 ..." -ForegroundColor Yellow
             $newFile = "$PSCommandPath.new"
             $wc.DownloadFile($m.launcher.url, $newFile)
             if ((Get-FileHash -Path $newFile -Algorithm SHA256).Hash.ToLower() -ne $m.launcher.sha256.ToLower()) {
@@ -944,9 +1061,9 @@ function Remove-UsbAutoLaunch {
 # ---------------- 0. 版本输出 ----------------
 Write-Host ""
 Write-Host "===============================================" -ForegroundColor Cyan
-Write-Host "  AI 电脑维修U盘 · Windows 在线维修（场景③）" -ForegroundColor Cyan
-Write-Host "  启动器版本: $Script:ScriptVersion" -ForegroundColor Cyan
-Write-Host "  官方发布页: https://tokeneff.com/usb" -ForegroundColor Cyan
+Write-Host (Msg 'ban_title') -ForegroundColor Cyan
+Write-Host ((Msg 'ban_ver') + $Script:ScriptVersion) -ForegroundColor Cyan
+Write-Host (Msg 'ban_site') -ForegroundColor Cyan
 Write-Host "===============================================" -ForegroundColor Cyan
 
 # ---------------- 主流程 ----------------
@@ -973,11 +1090,11 @@ if ($remaining -is [int] -or $remaining -is [long] -or $remaining -is [double]) 
     elseif ($remaining -lt 2000000) { $lowBalance = $true }   # <10% of 周 2000 万（宽松组基线）
 }
 if ($exhausted) {
-    Write-Warn '本周免费额度已用完。'
+    Write-Warn (Msg 'warn_exhausted')
     Show-UpgradeHint
-    Write-Host '    升级套餐后即可继续使用，无任何隐性降速。' -ForegroundColor Yellow
+    Write-Host (Msg 'tip_after_upgrade') -ForegroundColor Yellow
 } elseif ($lowBalance) {
-    Write-Warn "本周额度已不足 10%（剩余 $remaining token），请合理安排使用或提前升级。"
+    Write-Warn ((Msg 'warn_low') -f $remaining)
     Show-UpgradeHint
 }
 
@@ -1000,23 +1117,27 @@ while ($true) {
     if ($skipModeMenu) { $choice = '1'; $skipModeMenu = $false }
     else {
         Write-Host ""
-        Write-Host "---------------- 模式菜单 ----------------" -ForegroundColor Cyan
-        Write-Host "  [1] 维修模式（Claude · 需管理员权限，处理系统级问题）"
-        Write-Host "  [2] 办公 / 轻编码（推荐 Pi · 无需提权，写文档/表格/文案/轻量编码$(if (-not ($Script:PiInstalled -and (Test-Path (Join-Path $Script:UsbRoot 'bin\node\node.exe')))) { '；未装 Pi，本次用 Claude' })）"
-        Write-Host "  [3] 查询余额 / 管理账号"
+        Write-Host (Msg 'menu_mode_title') -ForegroundColor Cyan
+        Write-Host (Msg 'menu_m1')
+        $_m2 = (Msg 'menu_m2')
+        if (-not ($Script:PiInstalled -and (Test-Path (Join-Path $Script:UsbRoot 'bin\node\node.exe')))) { $_m2 += (Msg 'menu_m2_nopi') }
+        Write-Host $_m2
+        Write-Host (Msg 'menu_m3')
         if ($Script:CodexInstalled) {
-            Write-Host "  [4] Codex CLI（命令行 AI 助手，OpenAI 风格）"
+            Write-Host (Msg 'menu_m4')
         } elseif ($Script:CodexDeclined) {
-            Write-Host "  [4] Codex CLI（未安装，重跑制作命令可补装）" -ForegroundColor DarkGray
+            Write-Host (Msg 'menu_m4_off') -ForegroundColor DarkGray
         }
         if ($Script:OpenclawInstalled) {
-            Write-Host "  [5] OpenClaw（个人 AI 助理）$(if (-not $Script:NodeInstalled) { '（Node 运行时缺失，重跑制作命令可补装）' })"
+            $_m5 = (Msg 'menu_m5')
+            if (-not $Script:NodeInstalled) { $_m5 += (Msg 'menu_m5_nonode') }
+            Write-Host $_m5
         } elseif ($Script:OpenclawDeclined) {
-            Write-Host "  [5] OpenClaw（未安装，重跑制作命令可补装）" -ForegroundColor DarkGray
+            Write-Host (Msg 'menu_m5_off') -ForegroundColor DarkGray
         }
-        Write-Host "  [6] 编码模式（Claude · 软件开发/脚本，无需提权；轻编码/办公走 [2] Pi）"
-        Write-Host "  [0] 退出（清理本机临时文件）"
-        $choice = (Read-Host '请输入编号').Trim()
+        Write-Host (Msg 'menu_m6')
+        Write-Host (Msg 'menu_m0')
+        $choice = (Read-Host (Msg 'menu_pick')).Trim()
     }
     switch ($choice) {
         '1' {
@@ -1024,9 +1145,9 @@ while ($true) {
             if (-not $Script:IsAdmin) {
                 if ([string]::IsNullOrWhiteSpace($PSCommandPath)) {
                     # 从管道执行（无文件路径）时无法自提升 → 只读诊断降级
-                    Write-Warn '当前以管道方式运行，无法自动提权，本次仅允许只读诊断类任务。'
+                    Write-Warn (Msg 'warn_pipe_admin')
                 } else {
-                    Write-Warn '维修操作需要管理员权限，正在请求提权（请在弹出的 UAC 窗口点「是」）...'
+                    Write-Warn (Msg 'warn_uac_ask')
                     try {
                         # 自提升并传 -Elevated 标记：新进程直进维修模式，防循环
                         Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Normal -ArgumentList @(
@@ -1034,29 +1155,28 @@ while ($true) {
                         )
                         exit 0    # 原低权进程退出，由提权后的新进程继续
                     } catch {
-                        Write-Warn '用户取消了管理员授权 —— 本次仅允许只读诊断类任务。'
+                        Write-Warn (Msg 'warn_uac_cancel')
                     }
                 }
             }
             # --- 维修模式子菜单（R33：原主菜单） ---
             while ($true) {
                 Write-Host ""
-                Write-Host "---------------- 维修模式 ----------------" -ForegroundColor Cyan
-                if ($Script:IsAdmin) { Write-Host "  [1] 只读诊断（收集信息 + 给出建议，不改系统）"
-                    Write-Host "  [2] 维修会话（需管理员权限，已具备）" }
-                else { Write-Host "  [1] 只读诊断（收集信息 + 给出建议，不改系统）"
-                    Write-Host "  [2] 维修会话（不可用：未获得管理员权限，请退回上级菜单重选「维修模式」并同意 UAC）" -ForegroundColor DarkGray }
-                Write-Host "  [3] 余额查询"
-                Write-Host "  [4] U盘插入自动弹出（本机记忆，当前：$(if (Test-UsbAutoLaunch) { '已开启' } else { '未开启' })）"
-                Write-Host "  [0] 返回上级菜单"
-                $sub = (Read-Host '请输入编号').Trim()
+                Write-Host (Msg 'sub_title') -ForegroundColor Cyan
+                Write-Host (Msg 'sub_1')
+                if ($Script:IsAdmin) { Write-Host (Msg 'sub_2a') }
+                else { Write-Host (Msg 'sub_2b') -ForegroundColor DarkGray }
+                Write-Host (Msg 'sub_3')
+                Write-Host ((Msg 'sub_4') -f $(if (Test-UsbAutoLaunch) { Msg 'sub_on' } else { Msg 'sub_state_off' }))
+                Write-Host (Msg 'sub_0')
+                $sub = (Read-Host (Msg 'menu_pick')).Trim()
                 switch ($sub) {
                     '1' { Start-ClaudeSession -Mode 'readonly' }
                     '2' {
                         if (-not $Script:IsAdmin) {
-                            Write-Warn '维修会话需要管理员权限。请输入 0 返回上级菜单，重选「维修模式」并在 UAC 弹窗中点「是」。'
+                            Write-Warn (Msg 'warn_repair_admin')
                         } elseif ($exhausted) {
-                            Write-Warn '本周免费额度已用完，无法进入维修会话。'
+                            Write-Warn (Msg 'warn_exhausted_repair')
                             Show-UpgradeHint
                         } else {
                             Start-ClaudeSession -Mode 'repair'
@@ -1071,21 +1191,21 @@ while ($true) {
                     '4' {
                         # 0.5.1：插入自动弹出开关（toggle；注册需管理员，维修模式内已具备）
                         if (Test-UsbAutoLaunch) {
-                            try { Remove-UsbAutoLaunch; Write-Ok '已关闭：本机插入这只U盘不再自动弹出。' }
+                            try { Remove-UsbAutoLaunch; Write-Ok (Msg 'toggle_off') }
                             catch { Write-Warn "移除失败：$($_.Exception.Message)" }
                         } elseif (Register-UsbAutoLaunch) {
-                            Write-Ok '已开启：本机插入这只U盘（按卷序列号识别）将自动弹出启动页。'
+                            Write-Ok (Msg 'toggle_on')
                         }
                     }
                     '0' { break }
-                    default { Write-Warn '输入无效，请输入 0-4 的编号。' }
+                    default { Write-Warn (Msg 'warn_invalid_04') }
                 }
             }
         }
         '2' {
             # 办公助手模式（P-A A2）：无需提权；用尽则拦截，低余额仅提醒
             if ($exhausted) {
-                Write-Warn '本周免费额度已用完，无法进入办公助手会话。'
+                Write-Warn (Msg 'warn_exhausted_office')
                 Show-UpgradeHint
             } else {
                 if ($lowBalance) { Write-Warn "本周额度已不足 10%（剩余 $remaining token），请合理安排使用。" }
@@ -1106,18 +1226,18 @@ while ($true) {
         }
         '4' {
             if ($Script:CodexInstalled) { Start-CodexSession }
-            elseif ($Script:CodexDeclined) { Write-Warn '此盘未安装 Codex CLI（制作时未勾选）。重跑制作命令可补装。' }
+            elseif ($Script:CodexDeclined) { Write-Warn (Msg 'warn_no_codex') }
             else { Write-Warn '输入无效。' }
         }
         '5' {
             if ($Script:OpenclawInstalled) { Start-NodeAgentSession -Name 'openclaw' }
-            elseif ($Script:OpenclawDeclined) { Write-Warn '此盘未安装 OpenClaw（制作时未勾选）。重跑制作命令可补装。' }
+            elseif ($Script:OpenclawDeclined) { Write-Warn (Msg 'warn_no_openclaw') }
             else { Write-Warn '输入无效。' }
         }
         '6' {
             # 0.5.2 编码模式：主力编码 Claude（重编码/工程级）；闸门同办公模式（用尽拦截，低余额提醒）
             if ($exhausted) {
-                Write-Warn '本周免费额度已用完，无法进入编码会话。'
+                Write-Warn (Msg 'warn_exhausted_code')
                 Show-UpgradeHint
             } else {
                 if ($lowBalance) { Write-Warn "本周额度已不足 10%（剩余 $remaining token），请合理安排使用。" }
@@ -1125,6 +1245,6 @@ while ($true) {
             }
         }
         '0' { Invoke-ExitCleanup }
-        default { Write-Warn '输入无效，请输入 0-6 的编号。' }
+        default { Write-Warn (Msg 'warn_invalid_06') }
     }
 }

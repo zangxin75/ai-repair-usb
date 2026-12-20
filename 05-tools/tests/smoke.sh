@@ -562,6 +562,7 @@ ui_width_scan() {
   local f="$1" ln=0 bad=0 line trimmed intbl=0
   while IFS= read -r line; do
     ln=$((ln+1))
+    [ "$ln" -eq 1 ] && line="${line#$(printf '\xef\xbb\xbf')}"   # UTF-8 BOM（ps1 必须有）不是内容
     case "$line" in
       *'>>> 消息表 >>>'*) intbl=1; continue ;;
       *'<<< 消息表 <<<'*) intbl=0; continue ;;
@@ -581,6 +582,8 @@ WF="$(mktemp)"; printf 'echo ok\nprintf "这条中文没有进消息表"\n' > "$
 if ui_width_scan "$WF" >/dev/null 2>&1; then bad "UI 扫描器夹具未咬住（失效）"; else ok "UI 扫描器夹具验证"; fi
 rm -f "$WF"
 ui_width_scan "$MAKER/repair-on-linux.sh" && ok "repair-on-linux.sh 无未入表中文" || bad "repair-on-linux.sh 有未入表中文"
+# 注：ps1 不挂零 CJK 闸门——Windows 控制台经编码自举可渲染中文，en 降级非必需；
+#     ps1 侧闸门 = BOM + UI 块 + 键对齐 + 表值宽度（见 ps1 UI 静态断言节）
 
 echo
 echo "=== ps1 UI 静态断言（本机无 pwsh：BOM/自举块/键对齐，交互渲染留真机）==="
@@ -591,13 +594,18 @@ for f in repair-on-windows.ps1; do
   if python3 - "$MAKER/$f" <<'EOF'
 import re,sys
 t=open(sys.argv[1],encoding='utf-8-sig').read()
-def keys(lang):
+def block(lang):
     m=re.search(lang+r"\s*=\s*@\{((?:[^{}]|\{[^{}]*\})*)\}",t)
-    return set(re.findall(r"'([a-z_0-9]+)'\s*=",m.group(1))) if m else set()
-zk,ek=keys('zh'),keys('en')
-sys.exit(0 if zk==ek and zk else 1)
+    return m.group(1) if m else ''
+def pairs(lang): return dict(re.findall(r"'([a-z_0-9]+)'\s*=\s*'(.*?)'\s*$",block(lang),re.M))
+zk,ek=pairs('zh'),pairs('en')
+if not(zk and set(zk)==set(ek)): sys.exit(1)
+def w(s): return sum(2 if 0x2E80<=ord(c)<=0x9FFF or 0x3000<=ord(c)<=0x303F or 0xFF00<=ord(c)<=0xFFEF else 1 for c in s)
+bad=[k for k,v in ek.items() if any(ord(c)>127 for c in v) or w(v)>76]
+bad+=[k for k,v in zk.items() if w(v)>76]
+if bad: print('超宽/非ASCII键:',bad); sys.exit(1)
 EOF
-  then ok "$f zh/en 键对齐"; else bad "$f zh/en 键不齐"; fi
+  then ok "$f zh/en 键对齐+宽度"; else bad "$f zh/en 键不齐或超宽"; fi
 done
 
 echo
