@@ -20,6 +20,9 @@
 | 场景三实施计划 | [05-tools/实施计划_AI电脑维修U盘_场景三新增功能_20261013.md](../05-tools/实施计划_AI电脑维修U盘_场景三新增功能_20261013.md) | **V1.2 定稿**（critic 6.9 REVISE 逐项闭环 + delta 复审 6.5 REVISE 全部修复；三线并行，8-10 天；里程碑 M1=S2 上线 / M2=T1 通过） |
 | 开源引流改造方案 | [04-design/实施方案_GitHub仓库开源引流改造_20261015.md](../04-design/实施方案_GitHub仓库开源引流改造_20261015.md) | V1.0 待审计（S1 敏感出仓 → S2 README 双语 → S3 Release/CI → S4 复现文档 → S5 v0.4 转 public 首发；3.5 天，S5 依赖 P-B） |
 | 场景三 Linux 启动器方案 | [04-design/技术方案_AI电脑维修U盘_场景三Linux在线维修启动器_20261120.md](../04-design/技术方案_AI电脑维修U盘_场景三Linux在线维修启动器_20261120.md) | **V1.0 定稿**（critic 三轮审计 6.5 → 7.5 → **8.5 ACCEPT**；精简版仅 Claude 引擎，便携优先+在线兜底；顺带修复制作器 win32 checksum 多行 manifest 匹配失效活 bug） |
+| 离线联网方案（Live 先联网） | [04-design/技术方案_AI电脑维修U盘_离线联网_20261220.md](../04-design/技术方案_AI电脑维修U盘_离线联网_20261220.md) | **V1.3 定稿**（critic 两轮：V1.1 7.0 REVISE → V1.2 闭环 1 严重+7 一般 → delta 复审 **8.5 ACCEPT**；backports 内核 6.12 + 数据分区离线固件库 + net-wizard 中文配网向导 + WiFi 密码持久化，N1~N4 四阶段） |
+| 宿主端 UI 适配方案 | [04-design/技术方案_AI电脑维修U盘_宿主端UI适配_20261220.md](../04-design/技术方案_AI电脑维修U盘_宿主端UI适配_20261220.md) | **V1.2 定稿**（critic 两轮：V1.0 8.0 REVISE → V1.1 闭环 3 一般+6 建议 → delta 复审 **8.5 ACCEPT**；治 Linux 无中文 locale 乱码 + Windows 编码/宽度错位：编码自举 + zh/en 消息表 + 宽度纪律 + ANSI 检测，U1~U4 四阶段） |
+| 宿主端 UI 适配实施计划 | [05-tools/实施计划_AI电脑维修U盘_宿主端UI适配_20261220.md](../05-tools/实施计划_AI电脑维修U盘_宿主端UI适配_20261220.md) | **V1.2 定稿**（critic 两轮：7.5 REVISE → 8.5 ACCEPT；9 任务映射 U1~U4：UI 块/消息表/宽度扫描/ps1 静态断言/发布；表格式契约与解析互锁） |
 
 ## 进度跟踪
 
@@ -39,6 +42,7 @@
 - [x] 场景三 Linux 在线维修启动器（2026-11-20）：方案定稿（三轮 critic 8.5 ACCEPT）→ **已实现** repair-on-linux.sh v0.1.0 + usb-v1.0.sh 1.4.0（linux-x64 引擎投放 + .sha256 旁车 + maker_version；顺带修复 win32 checksum 多行 manifest 恒空活 bug）+ 冒烟 45/45 + 存量 35/35 + verifier 独立复验 **PASS**（0 阻断）。余项：真机验收 K1-L（用户）（方案见 04-design/技术方案_AI电脑维修U盘_场景三Linux在线维修启动器_20261120.md）。线上已发布（2026-11-20）：usb.tokeneff.com/maker/ 同步 repair-on-linux.sh + 制作器 1.4.0 双侧（sha256 双端一致、ps1 BOM 保留、容器重建后 healthy）
 - [x] 制作器升级直达（2026-11-20）：usb-v1.0 双侧 1.6.0——检测到成品U盘时三选一菜单（回车默认「无损升级」/ 重新制作 / 退出指路修电脑）；升级模式跳过选盘（findmnt/Get-Partition 定位检测盘所在物理盘）、跳过清盘 YES（改绿色无损确认）、跳过 Win 镜像与组件勾选问答（沿盘上现状，Claude 核心引擎始终更新）；settings.conf 存在即保留（不再覆盖 PROMO_CODE 等现场配置）；升级清理旧版 Live ISO；修复 sh 结尾使用提示在 umount 后查 $MNT 恒假存量 bug。冒烟 37/37 + 启动器 48/48；线上 sha 双端一致、ps1 BOM 保留、网页升级一节文案同步
 - [x] manifest 1.1.0 定版 + 下载源修复（2026-11-21）：双仓清单对齐（以 1.0.9 为基合并 launcher 0.5.6 + 7 条 assets，node v24.22.0→v26.13.0 重钉）；排雷——/downloads/ 实由 server165 反代 server163 tailnet 8163 静态目录直出（不经 usb-web 容器），WIP 新增 node 26.13.0 未同步 server163 致线上 404，已补传（sha 双端一致，线上 200/206）；冒烟 37/37，双仓已提交推送
+- [ ] 离线联网方案（2026-12-20）：Live 环境「先联网」——backports 内核 + 离线固件库 + 中文配网向导；设计 **V1.3 定稿**（critic 两轮 7.0→8.5 ACCEPT），待出实施计划进 N1~N4
 
 ## 文档目录说明
 
