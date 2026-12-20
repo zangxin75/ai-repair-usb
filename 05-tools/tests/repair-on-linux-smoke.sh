@@ -266,6 +266,18 @@ U_NOC="$(NO_COLOR=1 script -qec "bash -c '. \"$UBLK\"; warn x'" /dev/null 2>/dev
 case "$U_TTY" in *"$(printf '\033')"*) ok 'U-T5a pty 下有颜色' ;; *) bad 'U-T5a pty 下无颜色' ;; esac
 case "$U_NOC" in *"$(printf '\033')"*) bad 'U-T5b NO_COLOR 仍含 ANSI' ;; *) ok 'U-T5b NO_COLOR 无 ANSI' ;; esac
 rm -rf "$MOCKLOCALE" "$UBLK"
+# U-T6: zh/en 两表键集合一致（防漏翻；窗口=标记段内、按函数名切分）
+UTBL="$(sed -n '/# >>> 消息表 >>>/,/# <<< 消息表 <<</p' "$LAUNCHER")"
+KEYS_OF() { awk "/^$1/{f=1;next} f&&/^[a-z_]+\\(\\)/{f=0} f" | grep -oE '^[[:space:]]+[a-z_0-9]+\)' | tr -d ' )' | sort -u; }
+UZK="$(printf '%s\n' "$UTBL" | KEYS_OF _msg_zh)"; UEK="$(printf '%s\n' "$UTBL" | KEYS_OF _msg_en)"
+[ "$UZK" = "$UEK" ] && [ -n "$UZK" ] && ok 'U-T6 zh/en 键集合一致' || { bad 'U-T6 键集合不一致'; comm -3 <(printf '%s\n' "$UZK") <(printf '%s\n' "$UEK"); }
+# U-T7: 两表全键渲染断言（锁 %% 纪律 + ≤76 显示列）
+bash tests/lib-render-check.sh "$LAUNCHER" && ok 'U-T7 渲染无告警无超宽' || bad 'U-T7 渲染告警/超宽'
+# U-T8: en 模式主菜单链路全 ASCII（复用假U盘+mock 网关基建，喂 0 进菜单即退）
+U8="$(mk_usb)"; printf 'k-x\n' > "$U8/config/auth_token"
+MOCK_BALANCE_BODY="$BAL_OK"; export MOCK_BALANCE_BODY
+MENU_OUT="$(AI_REPAIR_LANG=en run_l "$U8" '0\n')"
+if printf '%s' "$MENU_OUT" | LC_ALL=C grep -qP '[^\x00-\x7F]'; then bad 'U-T8 en 模式菜单链路含非 ASCII'; else ok 'U-T8 en 模式菜单链路全 ASCII'; fi
 
 # ---------------- 清理与汇总 ----------------
 rm -rf -- "${TMPDIR:-/tmp}"/fakeusb.* "$MOCK" "${MOCK2:-}" "${BARE:-}" 2>/dev/null
