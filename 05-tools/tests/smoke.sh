@@ -769,6 +769,8 @@ alias garbage-line-without-fields
 alias pci:v00001111d00002222sv*sd*bc*sc*i* e1000e
 EOF
 echo "fw-content-a" > "$MOCK8/fwsrc/iwlwifi/iwlwifi-a.ucode"
+# linux-firmware 实物结构：iwlwifi-*.ucode 平铺在顶层（无 iwlwifi/ 子目录）
+echo "fw-flat" > "$MOCK8/fwsrc/iwlwifi-flat-9.ucode"
 echo "fw-content-b" > "$MOCK8/fwsrc/iwlwifi/iwlwifi-real-b.ucode"
 ln -s iwlwifi-real-b.ucode "$MOCK8/fwsrc/iwlwifi/iwlwifi-link-b.ucode"
 # 深层软链（ath11k/WCN6855/hw2.1 结构复刻：目录下全是软链，包内父目录尚不存在）
@@ -801,6 +803,7 @@ PYCHK
 [ -z "$(find "$MOCK8/out/firmware-pack" -type l)" ] || { S_MFP=0; bad "包内残留符号链接"; }
 [ -f "$MOCK8/out/firmware-pack/iwlwifi/iwlwifi-link-b.ucode" ] || { S_MFP=0; bad "软链目标内容丢失"; }
 [ -f "$MOCK8/out/firmware-pack/iwlwifi/deep/link.ucode" ] || { S_MFP=0; bad "深层软链父目录未建或内容丢失（WCN6855 hw2.1 结构）"; }
+[ -f "$MOCK8/out/firmware-pack/iwlwifi/iwlwifi-flat-9.ucode" ] || { S_MFP=0; bad "顶层平铺 iwlwifi-*.ucode 未收录（linux-firmware 实物结构）"; }
 ls "$MOCK8/out/firmware-pack"/LICENCE.* >/dev/null 2>&1 || { S_MFP=0; bad "LICENCE 未携带"; }
 [ -f "$MOCK8/out/firmware-pack.tar.gz" ] || { S_MFP=0; bad "未产出 tar.gz"; }
 [ -f "$MOCK8/out/firmware-pack/SHA256SUMS" ] || { S_MFP=0; bad "未产出 SHA256SUMS"; }

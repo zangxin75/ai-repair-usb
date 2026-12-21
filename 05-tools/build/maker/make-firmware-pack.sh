@@ -73,6 +73,11 @@ for d in $VENDOR_DIRS; do
         cp -L "$tgt" "$PKG/$d/$l"
     done)
 done
+# iwlwifi 实物结构：iwlwifi-*.ucode 平铺在 linux-firmware 顶层（无子目录），单独收录
+if ls "$SRC"/iwlwifi-*.ucode >/dev/null 2>&1; then
+    mkdir -p "$PKG/iwlwifi"
+    cp -L "$SRC"/iwlwifi-*.ucode "$PKG/iwlwifi/" 2>/dev/null
+fi
 # LICENCE 携带（再分发合规，设计 §5.5-3）
 find "$SRC" -maxdepth 1 -type f \( -iname 'LICENCE*' -o -iname 'LICENSE*' \) \
     -exec cp {} "$PKG/" \; 2>/dev/null || true
