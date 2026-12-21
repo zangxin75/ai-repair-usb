@@ -43,7 +43,7 @@ dist/AI-Repair-Live-v0.1-20260912.iso + .sha256（git 忽略 *.iso，产物不�
 
 ```
 05-tools/
-├── build/live/usr/local/bin/    # Live 端维修脚本【权威源】——welcome.sh 是编排入口
+├── build/live/usr/local/bin/    # Live 端维修脚本【权威源】——welcome.sh 是编排入口；net-wizard.sh 中文配网向导 / net-driver-fix.sh 离线网卡驱动修复（查U盘固件库 index.json）/ net-persist.sh WiFi 密码持久化（退出码契约 0=成功 10=离线 130=取消）
 ├── build/live/usr/local/share/tasks/  # 菜单选项 → claude 初始提示词文本
 ├── build/live/etc/skel/.claude/CLAUDE.md  # Live 内 AI 的系统提示词（与 live-build-config 内副本必须保持一致）
 ├── build/maker/                 # 一键制作器：usb-v1.0.ps1（Win）/ usb-v1.0.sh（Linux）+ manifest.json + index.html
@@ -53,7 +53,7 @@ dist/AI-Repair-Live-v0.1-20260912.iso + .sha256（git 忽略 *.iso，产物不�
 
 **关键架构决策**（违反会破坏功能）：
 
-1. **启动编排链**：Live 启动 → `welcome.sh`（5 步：挂载数据分区→五级网络诊断→凭证 export→说明→主菜单）→ `main-menu.sh`（whiptail 6 选项）→ `exec claude "$(cat tasks/X.txt)"`。环境变量必须在挂载 exFAT 数据分区**之后**在 welcome.sh 内显式 export（不能用 profile.d——时序 bug）。
+1. **启动编排链**：Live 启动 → `welcome.sh`（5 步：挂载数据分区→网络引导（2.0 恢复已存 WiFi 回连→五级诊断→①级失败自动进向导）→凭证 export→说明→主菜单）→ `main-menu.sh`（whiptail 7 选项）→ `exec claude "$(cat tasks/X.txt)"`。环境变量必须在挂载 exFAT 数据分区**之后**在 welcome.sh 内显式 export（不能用 profile.d——时序 bug）。
 2. **脚本与 AI 的职责边界**：确定性行为（编号菜单、二次确认、进度显示）全部由脚本实现；`etc/skel/.claude/CLAUDE.md` 只约束对话风格。任务文本首行必须是「（系统流程，请直接开始执行，不要复述任务）」前缀（smoke.sh 会检查）。
 3. **网关接入**：`ANTHROPIC_BASE_URL=https://tokeneff.com`；连通性探针 = `POST /v1/messages`，**HTTP 4xx 算通过**（可达需鉴权），5xx/超时算失败。上游实际模型是 GLM 系列（网关做模型名映射）。
 4. **Windows 装机两段式**：Linux 侧 `install-windows.sh` 只做 wimlib 灌装 + unattend.xml（写到 `\Windows\Panther\`），**不在 Linux 跑 bcdboot**（不存在）；引导修复由重启后进 WinPE 完成。
