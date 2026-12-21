@@ -751,6 +751,64 @@ printf '%s' "$OUT" | grep -q 'MAINMENU_MARKER' || { S_MENU=0; bad "offline-menu 
 [[ $S_MENU -eq 1 ]] && ok "N3 菜单挂点：offline/main 均挂 net-wizard + 七选项 + rc=0 回主菜单"
 rm -rf "$MOCK7"
 
+echo
+echo "=== 离线联网 N2：固件包管线（设计 §5.5） ==="
+MFP="build/maker/make-firmware-pack.sh"
+MOCK8=$(mktemp -d)
+mkdir -p "$MOCK8/fwsrc/iwlwifi" "$MOCK8/fwsrc/rtw89" "$MOCK8/fwsrc/mediatek" "$MOCK8/fwsrc/ath12k" "$MOCK8/out" "$MOCK8/out2"
+cat > "$MOCK8/modules.alias" <<'EOF'
+alias pci:v00008086d0000272Bsv*sd*bc*sc*i* iwlwifi
+alias pci:v00008086d00002725sv00008086sd00000084bc02sc80i00 iwlwifi
+alias pci:v000014C3d00007925sv*sd*bc*sc*i* mt7925e
+alias pci:v000010ECd0000B852sv*sd*bc*sc*i* rtw89_8852be
+alias pci:v000010ECd00008922sv*sd*bc*sc*i* rtw89_8922ae
+alias pci:v000017CBd00001103sv*sd*bc*sc*i* ath12k
+alias usb:v0E8Dp7961d*dc*dsc*dp*ic*isc*ip*in* mt7921u
+alias pci:v* e1000e
+alias garbage-line-without-fields
+alias pci:v00001111d00002222sv*sd*bc*sc*i* e1000e
+EOF
+echo "fw-content-a" > "$MOCK8/fwsrc/iwlwifi/iwlwifi-a.ucode"
+echo "fw-content-b" > "$MOCK8/fwsrc/iwlwifi/iwlwifi-real-b.ucode"
+ln -s iwlwifi-real-b.ucode "$MOCK8/fwsrc/iwlwifi/iwlwifi-link-b.ucode"
+echo "fw-rtw" > "$MOCK8/fwsrc/rtw89/rtw8852b_fw.bin"
+echo "fw-mt" > "$MOCK8/fwsrc/mediatek/BT_RAM_CODE_MT7961.bin"
+echo "fw-ath" > "$MOCK8/fwsrc/ath12k/QCNCM865-amss.bin"
+echo "license-text" > "$MOCK8/fwsrc/LICENCE.iwlwifi_firmware"
+S_MFP=1
+if ! bash "$MFP" --help >/dev/null 2>&1; then S_MFP=0; bad "make-firmware-pack --help 失败"; fi
+bash "$MFP" --modules-alias "$MOCK8/modules.alias" --firmware-src "$MOCK8/fwsrc" \
+     --out "$MOCK8/out" --kernel 6.12 >/dev/null 2>&1
+rc=$?
+[ "$rc" -eq 0 ] || { S_MFP=0; bad "管线运行失败 rc=$rc（夹具覆盖五家族应无警告）"; }
+IDX="$MOCK8/out/firmware-pack/index.json"
+[ -f "$IDX" ] || { S_MFP=0; bad "未产出 index.json"; }
+python3 - "$IDX" <<'PYCHK' || { S_MFP=0; bad "index.json 条目断言失败"; }
+import json,sys
+m=json.load(open(sys.argv[1]))
+ids={d['id']:d for d in m['devices']}
+assert '8086:272b' in ids and ids['8086:272b']['min_kernel']=='6.5', ids.keys()
+assert ids['8086:272b']['module']=='iwlwifi'
+assert '14c3:7925' in ids and ids['14c3:7925']['min_kernel']=='6.7'
+assert '10ec:b852' in ids and ids['10ec:b852']['min_kernel']=='5.17'
+assert '17cb:1103' in ids and ids['17cb:1103']['module']=='ath12k'
+assert '1111:2222' not in ids, '非白名单模块混入'
+assert not any('garbage' in str(v) for v in ids.values())
+PYCHK
+[ -z "$(find "$MOCK8/out/firmware-pack" -type l)" ] || { S_MFP=0; bad "包内残留符号链接"; }
+[ -f "$MOCK8/out/firmware-pack/iwlwifi/iwlwifi-link-b.ucode" ] || { S_MFP=0; bad "软链目标内容丢失"; }
+ls "$MOCK8/out/firmware-pack"/LICENCE.* >/dev/null 2>&1 || { S_MFP=0; bad "LICENCE 未携带"; }
+[ -f "$MOCK8/out/firmware-pack.tar.gz" ] || { S_MFP=0; bad "未产出 tar.gz"; }
+[ -f "$MOCK8/out/firmware-pack/SHA256SUMS" ] || { S_MFP=0; bad "未产出 SHA256SUMS"; }
+# 缺家族警告：删掉 BE200 行重跑应退出 2 且 stderr 含警告
+sed -i '/272B/d' "$MOCK8/modules.alias"
+ERR=$(bash "$MFP" --modules-alias "$MOCK8/modules.alias" --firmware-src "$MOCK8/fwsrc" \
+      --out "$MOCK8/out2" --kernel 6.12 2>&1 >/dev/null; echo "rc=$?")
+printf '%s' "$ERR" | grep -q 'rc=2' || { S_MFP=0; bad "缺 BE200 家族未触发退出 2（实得 $ERR）"; }
+printf '%s' "$ERR" | grep -q 'BE200\|重点' || { S_MFP=0; bad "缺家族无中文警告"; }
+[[ $S_MFP -eq 1 ]] && ok "N2 固件包管线：alias 解析+软链解引用+LICENCE+重点家族闸门"
+rm -rf "$MOCK8"
+
 # 检查 7-2：两制作器含 OpenClaw/Pi 勾选 + Node 运行时处理 + 预装包下载段
 S72=1
 for f in usb-v1.0.ps1 usb-v1.0.sh; do
