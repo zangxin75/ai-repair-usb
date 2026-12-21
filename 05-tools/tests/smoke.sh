@@ -242,6 +242,21 @@ done
 grep -q '"version": "1.2.0"' "$MAKER/manifest.json" || { S71=0; bad "manifest 版本应为 1.2.0"; }
 [[ $S71 -eq 1 ]] && ok "manifest 1.2.0：node/openclaw/pi 组件已钉 url+sha256"
 
+# 检查 7-1b：manifest launcher 钉值 = repair-on-windows.ps1 实物（sha256+sizeBytes 双钉）
+# ——发布红线：launcher 自更新按此钉值校验下载；钉与实物漂移则线上自更新必失败（2026-12-21 发布前自审曾实捉）
+S71B=1
+python3 - "$MAKER/manifest.json" "$MAKER/repair-on-windows.ps1" <<'PYCHK' || { S71B=0; bad "manifest launcher 钉值与 repair-on-windows.ps1 实物不符"; }
+import json, sys, hashlib
+m = json.load(open(sys.argv[1], encoding='utf-8'))
+data = open(sys.argv[2], 'rb').read()
+l = m['launcher']
+if l.get('sha256') == hashlib.sha256(data).hexdigest() and l.get('sizeBytes') == len(data):
+    sys.exit(0)
+print(f"漂移: 钉(sha={l.get('sha256','')[:16]} size={l.get('sizeBytes')}) vs 实物(sha={hashlib.sha256(data).hexdigest()[:16]} size={len(data)})", file=sys.stderr)
+sys.exit(1)
+PYCHK
+[[ $S71B -eq 1 ]] && ok "manifest launcher 钉值与 repair-on-windows.ps1 实物一致"
+
 # 检查 7-2：两制作器含 OpenClaw/Pi 勾选 + Node 运行时处理 + 预装包下载段
 S72=1
 for f in usb-v1.0.ps1 usb-v1.0.sh; do
