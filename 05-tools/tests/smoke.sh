@@ -419,6 +419,74 @@ grep -q 'modprobe -r iwlwifi' "$MOCK_LOG" || { S_N2B=0; bad "已绑定无接口�
 unset MOCK_LOG
 rm -rf "$MOCK3"
 
+echo
+echo "=== 离线联网 N3：net-persist 持久化（设计 §5.6） ==="
+PER="$BIN/net-persist.sh"
+MOCK4=$(mktemp -d)
+mkdir -p "$MOCK4/nm" "$MOCK4/store" "$MOCK4/log"
+U="11111111-2222-3333-4444-555555555555"
+# 夹具 keyfile（[wifi] 段带 mac-address；[connection] 段带 uuid/timestamp）
+cat > "$MOCK4/nm/$U.nmconnection" <<EOF
+[connection]
+id=HomeWifi
+uuid=$U
+type=wifi
+timestamp=1766000000
+[wifi]
+ssid=HomeWifi
+mac-address=AA:BB:CC:DD:EE:FF
+mode=infrastructure
+[wifi-security]
+psk=secret123
+[ipv4]
+method=auto
+EOF
+# mock nmcli：show 报告 FILENAME；modify/reload 记录调用
+cat > "$MOCK4/nmcli" <<EOF
+#!/usr/bin/env bash
+echo "nmcli \$*" >> "$MOCK4/log/calls.log"
+if [ "\$1 \$2" = "-t -f" ] && [ "\$3" = "UUID,FILENAME" ]; then
+    echo "$U:$MOCK4/nm/$U.nmconnection"; exit 0
+fi
+exit 0
+EOF
+cat > "$MOCK4/sudo" <<'EOF'
+#!/usr/bin/env bash
+echo "sudo $*" >> "$MOCK_LOG"
+exec "$@"
+EOF
+cat > "$MOCK4/install" <<'EOF'
+#!/usr/bin/env bash
+echo "install $*" >> "$MOCK_LOG"   # 只记日志不真实装（非 root 跑 smoke，-o root 会 EPERM 永红——critic 实证）
+EOF
+chmod +x "$MOCK4"/{nmcli,sudo,install}
+S_N3P=1
+export MOCK_LOG="$MOCK4/log/calls.log"
+PATH="$MOCK4:$PATH" NM_SYS_DIR="$MOCK4/nm" PERSIST_DIR="$MOCK4/store" \
+  bash "$PER" save "$U" >/dev/null 2>&1
+[ -f "$MOCK4/store/$U.nmconnection" ] || { S_N3P=0; bad "保存未产出 UUID 文件名"; }
+! grep -q 'mac-address' "$MOCK4/store/$U.nmconnection" 2>/dev/null || { S_N3P=0; bad "mac-address 未剥离"; }
+grep -q 'psk=secret123' "$MOCK4/store/$U.nmconnection" 2>/dev/null || { S_N3P=0; bad "psk 丢失（误删过度）"; }
+# LRU：预置 20 条（19 旧 1 无 timestamp），save 后应=20 且无 timestamp 者被淘汰
+for i in $(seq 1 19); do
+  printf '[connection]\nuuid=u%02d\ntimestamp=%d\n' "$i" "$((1700000000+i))" > "$MOCK4/store/u$i.nmconnection"
+done
+printf '[connection]\nuuid=nostamp\n' > "$MOCK4/store/nostamp.nmconnection"
+PATH="$MOCK4:$PATH" NM_SYS_DIR="$MOCK4/nm" PERSIST_DIR="$MOCK4/store" \
+  bash "$PER" save "$U" >/dev/null 2>&1
+CNT=$(ls -1 "$MOCK4/store"/*.nmconnection 2>/dev/null | wc -l)
+[ "$CNT" -eq 20 ] || { S_N3P=0; bad "LRU 上限未生效（现存 $CNT 条）"; }
+[ ! -f "$MOCK4/store/nostamp.nmconnection" ] || { S_N3P=0; bad "缺 timestamp 配置未最先淘汰"; }
+# 恢复：install -m 600 + reload
+: > "$MOCK_LOG"
+PATH="$MOCK4:$PATH" NM_SYS_DIR="$MOCK4/nm" PERSIST_DIR="$MOCK4/store" \
+  bash "$PER" restore >/dev/null 2>&1
+grep -q 'install -o root -g root -m 600' "$MOCK_LOG" || { S_N3P=0; bad "恢复未用 install -m 600"; }
+grep -q 'nmcli connection reload' "$MOCK_LOG" || { S_N3P=0; bad "恢复后未 reload"; }
+[[ $S_N3P -eq 1 ]] && ok "N3 持久化：剥离/UUID名/LRU20/install 600/reload"
+unset MOCK_LOG
+rm -rf "$MOCK4"
+
 # 检查 7-2：两制作器含 OpenClaw/Pi 勾选 + Node 运行时处理 + 预装包下载段
 S72=1
 for f in usb-v1.0.ps1 usb-v1.0.sh; do
