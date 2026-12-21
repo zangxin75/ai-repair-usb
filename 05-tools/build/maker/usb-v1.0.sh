@@ -149,6 +149,12 @@ _msg_zh() { case "$1" in
   mkr_tip1) printf '%s' '提示: 首行注释含版本号，可与官网 SHA256 / 变更日志核对。' ;;
   mkr_tip2) printf '%s' '注意: Linux 端不含 Windows 镜像；' ;;
   mkr_tip3) printf '%s' '      制作完成后请从微软官网下载，手动拷入 U盘 ISO 目录。' ;;
+  fw_ask) printf '%s' '下载离线固件库（约300MB，新网卡脱困用）？[Y/n] ' ;;
+  fw_skip_old) printf '%s' 'manifest 未含固件库条目，跳过（旧清单优雅降级）' ;;
+  fw_label) printf '%s' '离线固件库' ;;
+  fw_fail_dl) printf '%s' '离线固件库下载/校验失败——只用 ISO 内置固件（不影响制作）' ;;
+  fw_fail_unpack) printf '%s' '离线固件库解包失败，跳过（不影响制作）' ;;
+  fw_done) printf '%s' '离线固件库已放入 firmware/' ;;
   *) printf '%s' "$1" ;;
 esac; }
 _msg_en() { case "$1" in
@@ -205,6 +211,12 @@ _msg_en() { case "$1" in
   mkr_tip1) printf '%s' 'Tip: first comment line has the version; check the site SHA256 / changelog.' ;;
   mkr_tip2) printf '%s' 'Note: Windows images are NOT downloaded on Linux;' ;;
   mkr_tip3) printf '%s' '      then download from microsoft.com and copy into the USB ISO folder.' ;;
+  fw_ask) printf '%s' 'Download offline firmware pack (~300MB, rescues newest Wi-Fi cards)? [Y/n] ' ;;
+  fw_skip_old) printf '%s' 'No firmwarePack entry in manifest, skipped (graceful downgrade)' ;;
+  fw_label) printf '%s' 'Offline firmware pack' ;;
+  fw_fail_dl) printf '%s' 'Firmware pack failed - Live uses ISO firmware only (USB OK)' ;;
+  fw_fail_unpack) printf '%s' 'Firmware pack extract failed, skipped (USB still OK)' ;;
+  fw_done) printf '%s' 'Firmware pack installed to firmware/' ;;
   *) printf '%s' "$1" ;;
 esac; }
 # <<< 消息表 <<<
@@ -1234,6 +1246,52 @@ usb_place_file() {  # $1=url $2=目标绝对路径
     rm -f "${dst}.ai-part"
     return 1
 }
+
+# 离线固件库（N2，设计 §5.5）：默认勾选推荐组件；下载/拷贝失败告警不阻断（降级语义）
+deploy_firmware_pack() {
+    local entry url sha
+    entry=$(jq -er '.firmwarePack | [.url,.sha256] | join(" ")' <<<"$MANIFEST_JSON" 2>/dev/null) || {
+        c_ok "$(msg fw_skip_old)"   # 旧 manifest 无顶层键：优雅降级
+        return 0
+    }
+    url=$(printf '%s' "$entry" | awk '{print $1}')
+    sha=$(printf '%s' "$entry" | awk '{print $2}')
+    local tmp="$CACHE/firmware-pack.tar.gz" xdir="$CACHE/fwpk"
+    if ! fetch_verified "$url" "$tmp" "$sha" "$(msg fw_label)"; then
+        c_warn "$(msg fw_fail_dl)"   # ——Live 端只用 ISO 内置固件（不影响制作）
+        return 0
+    fi
+    rm -rf "$xdir"; mkdir -p "$xdir" "$MNT/firmware"
+    if ! tar -xzf "$tmp" -C "$xdir" 2>/dev/null; then
+        c_warn "$(msg fw_fail_unpack)"   # ——不影响制作
+        return 0
+    fi
+    # 增量拷入：逐文件 sha 比对跳过相同项（不拖慢升级，设计 §5.4）
+    local rel changed=0 total=0
+    while IFS= read -r rel; do
+        rel="${rel#./}"
+        [ "$rel" = "SHA256SUMS" ] && continue
+        total=$((total+1))
+        if [ -f "$MNT/firmware/$rel" ] \
+           && [ "$(sha256sum "$MNT/firmware/$rel" | cut -d' ' -f1)" \
+                = "$(sha256sum "$xdir/firmware-pack/$rel" | cut -d' ' -f1)" ]; then
+            continue
+        fi
+        mkdir -p "$MNT/firmware/$(dirname "$rel")"
+        cp "$xdir/firmware-pack/$rel" "$MNT/firmware/$rel"
+        changed=$((changed+1))
+    done < <(find "$xdir/firmware-pack" -type f | sed "s|^$xdir/firmware-pack/||")
+    c_ok "$(msg fw_done)（更新 $changed/$total 个文件）"
+}
+# 勾选（设计 §5.5 默认勾选）：y/n 默认 Y；--agents 全自动化不交互（:552 承诺）
+# ⚠️ 必须用实物 ask()（:236）而非裸 read——权威安装路径是 curl|sudo bash（index.html:41），
+#    管道模式下裸 read 会把下一行脚本当答案吞掉（critic 沙盒实证）
+if [ -n "$AGENTS_ARG" ]; then
+    deploy_firmware_pack        # --agents 全自动化：默认勾选项直接投放
+else
+    ask -rp "$(msg fw_ask)" RFW || RFW=""   # /dev/tty 不可用时 EOF 兜底（空答=默认 Y）
+    [ "${RFW,,}" = "n" ] || deploy_firmware_pack
+fi
 
 # 场景③ 在线维修入口（P-A A4 双入口投放：AI-Workstation.bat 与 bat 同内容，设计 §9-3；1.4.0 加 Linux 入口）
 for f in repair-on-windows.bat repair-on-windows.ps1 AI-Workstation.bat repair-on-linux.sh; do

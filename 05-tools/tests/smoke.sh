@@ -809,6 +809,45 @@ printf '%s' "$ERR" | grep -q 'BE200\|重点' || { S_MFP=0; bad "缺家族无中�
 [[ $S_MFP -eq 1 ]] && ok "N2 固件包管线：alias 解析+软链解引用+LICENCE+重点家族闸门"
 rm -rf "$MOCK8"
 
+echo
+echo "=== 离线联网 N2：maker 双侧固件包投放（设计 §5.5 降级语义） ==="
+S_MK=1
+require_each S_MK 'deploy_firmware_pack\|Deploy-FirmwarePack' '缺投放函数' usb-v1.0.sh usb-v1.0.ps1
+require_each S_MK '不影响制作' '缺降级语义（失败应告警不阻断）' usb-v1.0.sh usb-v1.0.ps1
+# fw_ask 勾选提问已接线（防照抄落地跳过提问）
+require_each S_MK 'fw_ask' '缺固件库勾选提问（fw_ask）' usb-v1.0.sh usb-v1.0.ps1
+# S2 行为级：把 sh 函数体摘出来在 mock 环境真跑一遍——下载失败路径必须 rc=0 且只 warn（变量名错会 unbound 崩）
+MOCK9=$(mktemp -d)
+sed -n '/^deploy_firmware_pack()/,/^}/p' "$MAKER/usb-v1.0.sh" > "$MOCK9/fn.sh"
+[ -s "$MOCK9/fn.sh" ] || { S_MK=0; bad "sh 侧未找到 deploy_firmware_pack 函数体"; }
+cat > "$MOCK9/run.sh" <<RUNEOF
+#!/usr/bin/env bash
+set -uo pipefail
+MANIFEST_JSON='{"firmwarePack":{"url":"https://x/firmware-pack.tar.gz","sha256":"dead","sizeBytes":1}}'
+CACHE="$MOCK9/cache"; MNT="$MOCK9/mnt"
+fetch_verified() { echo "FETCH-FAIL-CALLED"; return 1; }
+c_ok() { echo "OK \$*"; }
+c_warn() { echo "WARN \$*"; }
+mkdir -p "\$CACHE" "\$MNT"
+. "$MOCK9/fn.sh"
+deploy_firmware_pack
+RUNEOF
+OUT9=$(bash "$MOCK9/run.sh" 2>&1); rc9=$?
+[ "$rc9" = 0 ] || { S_MK=0; bad "sh 投放函数下载失败路径 rc≠0（$rc9）——疑似 unbound 变量：$OUT9"; }
+printf '%s' "$OUT9" | grep -q 'WARN' || { S_MK=0; bad "下载失败未告警：$OUT9"; }
+rm -rf "$MOCK9"
+# manifest 顶层键约定：含 firmwarePack 时 url/sha256/sizeBytes 非空（T12 填实物；缺键=旧版不红）
+python3 - "$MAKER/manifest.json" <<'PYCHK' || { S_MK=0; bad "manifest.firmwarePack 钉值不全"; }
+import json,sys
+m=json.load(open(sys.argv[1],encoding='utf-8'))
+e=m.get('firmwarePack')
+if e:
+    assert e.get('url') and len(e.get('sha256',''))==64 and e.get('sizeBytes'), e
+    assert not any(a.get('name')=='firmware-pack' for a in m.get('assets',[])), 'firmware-pack 误入 assets（S6 红线 GC-15）'
+sys.exit(0)
+PYCHK
+[[ $S_MK -eq 1 ]] && ok "N2 maker 双侧投放：函数齐备+行为级降级验证+firmwarePack 约定"
+
 # 检查 7-2：两制作器含 OpenClaw/Pi 勾选 + Node 运行时处理 + 预装包下载段
 S72=1
 for f in usb-v1.0.ps1 usb-v1.0.sh; do
