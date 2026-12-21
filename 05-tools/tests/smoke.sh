@@ -715,6 +715,42 @@ printf '%s' "$OUT" | grep -q 'MAINMENU_MARKER' || { S_WEL=0; bad "回连超时�
 [[ $S_WEL -eq 1 ]] && ok "N3 welcome 集成：2.0 恢复 + ①级自动进向导 + 0/10/130 分派 + 超时路径"
 rm -rf "$MOCK6"
 
+echo
+echo "=== 离线联网 N3：菜单挂点（设计 §7/§12） ==="
+S_MENU=1
+grep -q 'net-wizard.sh' "$BIN/offline-menu.sh" || { S_MENU=0; bad "offline-menu 未挂 net-wizard"; }
+grep -q 'net-wizard.sh' "$BIN/main-menu.sh" || { S_MENU=0; bad "main-menu 未挂 net-wizard"; }
+grep -q '"7"' "$BIN/main-menu.sh" || { S_MENU=0; bad "main-menu 缺第七选项"; }
+# 行为：offline-menu 选 5 → wizard rc=0 → exec main-menu
+MOCK7=$(mktemp -d); mkdir -p "$MOCK7/log"
+cat > "$MOCK7/net-wizard.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "wiz" >> "$MOCK7/log/calls"
+exit 0
+EOF
+cat > "$MOCK7/check-network.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+cat > "$MOCK7/main-menu.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "MAINMENU_MARKER"
+EOF
+cat > "$MOCK7/whiptail" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *--msgbox*) exit 0 ;; esac
+ANS=$(head -n1 "$MOCK7/answers" 2>/dev/null) || exit 1
+sed -i 1d "$MOCK7/answers" 2>/dev/null
+[ -z "$ANS" ] && exit 1
+echo "$ANS" >&3   # fd3 才是捕获管道（3>&1 1>&2 2>&3 惯用法）
+EOF
+chmod +x "$MOCK7"/{net-wizard.sh,check-network.sh,main-menu.sh,whiptail}
+echo 5 > "$MOCK7/answers"
+OUT=$(PATH="$MOCK7:$PATH" MOCK7="$MOCK7" bash "$BIN/offline-menu.sh" 2>&1)
+printf '%s' "$OUT" | grep -q 'MAINMENU_MARKER' || { S_MENU=0; bad "offline-menu 选 5 联网成功后未进主菜单"; }
+[[ $S_MENU -eq 1 ]] && ok "N3 菜单挂点：offline/main 均挂 net-wizard + 七选项 + rc=0 回主菜单"
+rm -rf "$MOCK7"
+
 # 检查 7-2：两制作器含 OpenClaw/Pi 勾选 + Node 运行时处理 + 预装包下载段
 S72=1
 for f in usb-v1.0.ps1 usb-v1.0.sh; do
