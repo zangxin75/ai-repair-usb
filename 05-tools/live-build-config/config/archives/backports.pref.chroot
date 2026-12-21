@@ -4,3 +4,14 @@
 Package: linux-image-amd64 linux-image-6.12.* firmware-* wireless-regdb
 Pin: release n=bookworm-backports
 Pin-Priority: 990
+
+# 旧代拆分包已被新固件家族取代并 Conflicts；Recommends 拉入时永不安装（-1），
+# Recommends 不可满足会被 apt 跳过，不破坏依赖闭包
+Package: firmware-realtek-rtl8723cs-bt firmware-nvidia-gsp-535.216.03 firmware-nvidia-tesla-535-gsp
+Pin: release n=bookworm
+Pin-Priority: -1
+
+# 二轮窄化：-1 只钉真正 Conflicts 的 bookworm 旧件（无 bpo 版）；tesla-535 留给 firmware-* glob 正常上 bpo
+Package: firmware-realtek-rtl8723cs-bt firmware-nvidia-gsp-535.216.03
+Pin: release n=bookworm
+Pin-Priority: -1

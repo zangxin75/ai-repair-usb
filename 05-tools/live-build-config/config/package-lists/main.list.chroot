@@ -97,5 +97,3 @@ firmware-brcm80211
 # MediaTek 无线固件：bookworm 中未独立成包，包含在 firmware-misc-nonfree 内
 # （firmware-mediatek 是 trixie 才拆出的独立包，bookworm 装它会报 Unable to locate）
 firmware-misc-nonfree
-# bpo firmware-realtek 与旧 rtl8723cs-bt Conflicts；显式排除防 Recommends 拉入（家族同代约束）
-firmware-realtek-rtl8723cs-bt-
