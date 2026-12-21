@@ -1,6 +1,6 @@
 {
   "_comment": "AI 电脑维修 U盘 一键制作器 · 组件清单（S5 web 首次制作流程定稿版）。发布流程每次发布重写本文件；安装器启动时总是拉取最新 manifest —— 组件升级 = 改本文件，无需改安装器（方案 §2.5.4）。托管: usb.tokeneff.com/maker/（与主站分域，故障隔离）。v0.1 阶段 ventoy/winpe/memtest 仍为占位（K0 实测/P4.5 构建后填充），ai-repair-live 为真实可下载产物。",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "generated": "2026-11-21T01:14:55+0800",
   "launcher": {
     "version": "0.6.0",
@@ -170,5 +170,11 @@
     "sizeBytes": 121196305,
     "sha256": "77be767effe4641cd9959473550f8889090bb596543a5caebee8398b9ba9a7a1",
     "notes": "离线固件库（N2）：WiFi 子集+index.json，制作/升级时增量拷入数据分区 firmware/；失败降级为仅 ISO 内置固件"
+  },
+  "ai-repair-live": {
+    "version": "v0.6-20261221",
+    "url": "https://usb.tokeneff.com/downloads/AI-Repair-Live-v0.6-20261221.iso",
+    "sha256": "8a4fef0cfd1142f7d062a39bd70bb61372564fe2bedbb0ee9c4906b3bbfbfdef",
+    "size": 1557233664
   }
 }
