@@ -266,10 +266,15 @@ grep -q 'bookworm-backports.*non-free-firmware' "$ARC/backports.list.chroot" 2>/
 python3 - "$ARC/backports.pref.chroot" <<'PYCHK' 2>/dev/null || { S_N1=0; bad "backports.pref 钉版越白名单（只许 linux-image*/firmware-*/wireless-regdb）"; }
 import re,sys
 t=open(sys.argv[1],encoding='utf-8').read()
-m=re.search(r'^Package:\s*(.+)$',t,re.M)
-assert m, 'no Package line'
-pkgs=m.group(1).split()
-assert pkgs and all(re.match(r'^(linux-image|firmware-|wireless-regdb)',p) for p in pkgs), pkgs
+stanzas=re.findall(r'^Package:\s*(.+)$',t,re.M)
+assert stanzas, 'no Package line'
+for s in stanzas:
+    pkgs=s.split()
+    assert all(re.match(r'^(linux-image|firmware-|wireless-regdb)',p) for p in pkgs), pkgs
+# 负钉收窄版生效语义（终审 I2）：tesla-535 不得出现在任何 -1 stanza（旧 stanza 残留会把它钉死）
+for stanza in t.split('\n\n'):
+    if 'Pin-Priority: -1' in stanza:
+        assert 'firmware-nvidia-tesla-535-gsp' not in stanza, stanza
 assert 'Pin-Priority: 990' in t
 PYCHK
 grep -q '^rfkill$' live-build-config/config/package-lists/main.list.chroot \
@@ -332,15 +337,22 @@ rm -rf "$MOCK2"
 
 # S1 用例（设计 §5.3-4）：模块可卸载 → 调用顺序 cp→modprobe -r→modprobe→settle
 MOCK3=$(mktemp -d)
-mkdir -p "$MOCK3/fw/iwlwifi" "$MOCK3/libfw" "$MOCK3/log"
+mkdir -p "$MOCK3/fw/iwlwifi" "$MOCK3/fw/rtw89" "$MOCK3/fw/ath11k/WCN6855/hw2.1" "$MOCK3/libfw" "$MOCK3/log"
 touch "$MOCK3/fw/iwlwifi/iwlwifi-bz-b0-fm-c0-96.ucode"
+touch "$MOCK3/fw/rtw89/rtw8852b_fw.bin"
+touch "$MOCK3/fw/ath11k/WCN6855/hw2.1/board-2.bin"
 cat > "$MOCK3/index.json" <<'EOF'
-{"version":"t","devices":[{"id":"8086:272b","bus":"pci","name":"Intel BE200","module":"iwlwifi","firmware":["iwlwifi/*"],"min_kernel":"6.5"}]}
+{"version":"t","devices":[
+{"id":"8086:272b","bus":"pci","name":"Intel BE200","module":"iwlwifi","firmware":["iwlwifi/*"],"min_kernel":"6.5"},
+{"id":"10ec:b852","bus":"pci","name":"Realtek RTL8852BE","module":"rtw89_8852be","firmware":["rtw89/*"],"min_kernel":"5.17"},
+{"id":"17cb:1103","bus":"pci","name":"Qualcomm QCNCM865","module":"ath11k_pci","firmware":["ath11k/*"],"min_kernel":"6.3"}]}
 EOF
 cat > "$MOCK3/lspci" <<'EOF'
 #!/usr/bin/env bash
 cat <<'LSPCI'
 01:00.0 Network controller [0280]: Intel BE200 [8086:272b] (rev 01)
+02:00.0 Network controller [0280]: Realtek RTL8852BE [10ec:b852] (rev 01)
+03:00.0 Network controller [0280]: Qualcomm QCNCM865 [17cb:1103] (rev 01)
 LSPCI
 EOF
 cat > "$MOCK3/sudo" <<'EOF'
@@ -383,12 +395,16 @@ grep -q 'modprobe -r iwlwifi' "$MOCK_LOG" || { S_N2B=0; bad "缺 modprobe -r"; }
 L1=$(grep -n 'modprobe -r iwlwifi' "$MOCK_LOG" | head -1 | cut -d: -f1)
 L2=$(grep -n 'modprobe iwlwifi' "$MOCK_LOG" | head -1 | cut -d: -f1)
 [ -n "$L1" ] && [ -n "$L2" ] && [ "$L1" -lt "$L2" ] || { S_N2B=0; bad "modprobe -r 顺序错（必须在 modprobe 前）"; }
+# 终审 C1：落盘必须保留固件库相对目录结构（内核按 rtw89/xxx、ath11k/WCN6855/hw2.1/xxx 请求）
+[ -f "$MOCK3/libfw/iwlwifi/iwlwifi-bz-b0-fm-c0-96.ucode" ] || { S_N2B=0; bad "iwlwifi 落盘未保留目录结构"; }
+[ -f "$MOCK3/libfw/rtw89/rtw8852b_fw.bin" ] || { S_N2B=0; bad "rtw89 落盘未保留目录结构（被平铺到顶层）"; }
+[ -f "$MOCK3/libfw/ath11k/WCN6855/hw2.1/board-2.bin" ] || { S_N2B=0; bad "ath11k 深层嵌套文件未收录（单层 glob 漏收）"; }
 # 卸载失败回退（pci → drivers_probe）
 : > "$MOCK_LOG"
 MOCK_RMMOD_FAIL=1 PATH="$MOCK3:$PATH" FW_ROOT="$MOCK3/fw" INDEX_JSON="$MOCK3/index.json" \
   LIB_FIRMWARE="$MOCK3/libfw" NET_BRINGUP_LOG="$MOCK3/log/net.log" \
   bash "$FIX" >/dev/null 2>&1
-grep -q 'tee 01:00.0' "$MOCK_LOG" || { S_N2B=0; bad "卸载失败未回退 drivers_probe"; }
+grep -q 'tee 0000:01:00.0' "$MOCK_LOG" || { S_N2B=0; bad "卸载失败回退 drivers_probe 缺 0000: 域前缀（sysfs bus_find_device 需全名）"; }
 # G3：已绑定无接口分支——lspci 显示已绑定、ip 无 wlan、dmesg 报固件错误 → 换库内固件重走序列
 cat > "$MOCK3/lspci" <<'EOF'
 #!/usr/bin/env bash

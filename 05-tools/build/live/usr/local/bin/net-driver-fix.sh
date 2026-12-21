@@ -83,12 +83,17 @@ wait_iface() {  # $1=秒上限：出现 state UP 接口即返回 0（轮询间�
 # 修复序列（S1 定稿，每步带超时；设计 §5.3-4）
 # 纯固件修复不需要 depmod -a（modules.dep 与固件无关，徒增 overlay 写放大）
 repair_device() {  # $1=bus(pci|usb) $2=dbdf(可空) $3=module $4=固件glob(空格分隔)
-    local bus="$1" dbdf="$2" mod="$3" globs="$4" g src copied=0
+    local bus="$1" dbdf="$2" mod="$3" globs="$4" g base src rel copied=0
     for g in $globs; do
-        for src in $FW_ROOT/$g; do
-            [ -f "$src" ] || continue
-            sudo cp -L "$src" "$LIB_FIRMWARE/$(basename "$src")" && copied=$((copied+1))
-        done
+        base="$FW_ROOT/${g%/*}"                     # index 产目录级 glob（rtw89/* → rtw89）
+        [ -d "$base" ] || continue
+        # 递归收录 + 保留相对目录结构：内核按带前缀路径请求固件（rtw89/x.bin、
+        # ath11k/WCN6855/hw2.1/board-2.bin），平铺落盘必找不到（终审 C1）
+        while IFS= read -r src; do
+            rel="${src#"$FW_ROOT"/}"
+            sudo mkdir -p "$LIB_FIRMWARE/$(dirname "$rel")"
+            sudo cp -L "$src" "$LIB_FIRMWARE/$rel" && copied=$((copied+1))
+        done < <(find "$base" -type f)
     done
     if [ "$copied" -eq 0 ]; then
         log "无可拷固件（$mod：$globs）"
@@ -100,6 +105,11 @@ repair_device() {  # $1=bus(pci|usb) $2=dbdf(可空) $3=module $4=固件glob(空
     if [ "$unbind_failed" -eq 0 ]; then
         sudo modprobe "$mod" 2>/dev/null || log "modprobe $mod 返回非零（继续等待接口）"
     elif [ "$bus" = pci ] && [ -n "$dbdf" ]; then
+        # sysfs bus_find_device_by_name 要求全名（0000:01:00.0）；lspci 省略域 0000（终审 I1）
+        case "$dbdf" in
+            *:*:*.*) : ;;                       # 已含域
+            *) dbdf="0000:$dbdf" ;;
+        esac
         echo "$dbdf" | sudo tee /sys/bus/pci/drivers_probe >/dev/null   # 引用计数非零卸不掉 → 触发重新 probe
     else
         sudo udevadm trigger --action=change
