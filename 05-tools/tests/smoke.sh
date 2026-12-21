@@ -276,6 +276,60 @@ grep -q '^rfkill$' live-build-config/config/package-lists/main.list.chroot \
   || { S_N1=0; bad "main.list.chroot 缺 rfkill"; }
 [[ $S_N1 -eq 1 ]] && ok "N1 backports 两文件 + rfkill 齐备"
 
+echo
+echo "=== 离线联网 N2：net-driver-fix 枚举与三分支（设计 §5.2/§5.3） ==="
+FIX="$BIN/net-driver-fix.sh"
+# 守卫：jq 在 ISO 包清单内（main.list.chroot），宿主也须具备（建议7）
+command -v jq >/dev/null 2>&1 || { echo "✗ 需要 jq 运行本冒烟（ISO 包清单已含）"; exit 1; }
+# 守卫：mawk 兼容——展开正则必须能被 mawk 匹配（GC-13；宿主默认 awk 若是 gawk，用 mawk 显式复核）
+if command -v mawk >/dev/null 2>&1; then
+  [ "$(echo '01:00.0 Network controller [0280]: Intel BE200 [8086:272b] (rev 01)' \
+     | mawk 'match($0, /\[[0-9a-f][0-9a-f][0-9a-f][0-9a-f]:[0-9a-f][0-9a-f][0-9a-f][0-9a-f]\]/) { print substr($0,RSTART+1,RLENGTH-2) }')" \
+     = "8086:272b" ] || { echo "✗ mawk 兼容守卫失败（枚举正则在 mawk 下失配）"; exit 1; }
+fi
+MOCK2=$(mktemp -d)
+# 夹具 index.json：BE200（min_kernel 6.5 可修）、未来卡（min_kernel 6.99 内核太旧）
+mkdir -p "$MOCK2/firmware/iwlwifi" "$MOCK2/log"
+cat > "$MOCK2/index.json" <<'EOF'
+{"version":"2026-12-21","devices":[
+ {"id":"8086:272b","bus":"pci","name":"Intel BE200","module":"iwlwifi","firmware":["iwlwifi/*"],"min_kernel":"6.5"},
+ {"id":"8086:9999","bus":"pci","name":"FutureCard","module":"iwlwifi","firmware":["iwlwifi/*"],"min_kernel":"6.99"}
+]}
+EOF
+# 夹具 lspci -nnk：绑定正常卡 + 未绑定 BE200 + 未绑定未来卡 + 未绑定未知卡
+cat > "$MOCK2/lspci" <<'EOF'
+#!/usr/bin/env bash
+cat <<'LSPCI'
+00:14.3 Network controller [0280]: Intel AX210 [8086:2725] (rev 1a)
+	Kernel driver in use: iwlwifi
+01:00.0 Network controller [0280]: Intel BE200 [8086:272b] (rev 01)
+02:00.0 Network controller [0280]: FutureCard [8086:9999]
+03:00.0 Network controller [0280]: MysteryCard [1de4:0001]
+LSPCI
+EOF
+cat > "$MOCK2/uname" <<'EOF'
+#!/usr/bin/env bash
+[ "${1:-}" = "-r" ] && echo "6.12.95-amd64" || /usr/bin/uname "$@"
+EOF
+cat > "$MOCK2/sudo" <<'EOF'
+#!/usr/bin/env bash
+exec "$@"
+EOF
+chmod +x "$MOCK2/lspci" "$MOCK2/uname" "$MOCK2/sudo"
+S_N2=1
+OUT=$(PATH="$MOCK2:$PATH" FW_ROOT="$MOCK2/firmware" INDEX_JSON="$MOCK2/index.json" \
+      NET_BRINGUP_LOG="$MOCK2/log/net.log" LIB_FIRMWARE="$MOCK2/firmware" \
+      bash "$FIX" 2>&1)
+# 分支断言：未收录记日志 / 内核太旧中文提示 / 可修的进修复（T3 前为「待修复」桩输出）
+printf '%s' "$OUT" | grep -q '未发现待修复\|检测到未驱动网卡' || { S_N2=0; bad "枚举无输出"; }
+printf '%s' "$OUT" | grep -q '需更新版本维修系统' || { S_N2=0; bad "内核太旧分支缺中文提示"; }
+grep -q '1de4:0001' "$MOCK2/log/net.log" 2>/dev/null || { S_N2=0; bad "未收录 ID 未记日志"; }
+# 版本比较锁定 sort -V 语义（字典序 "6.10"<"6.9" 是错的）
+bash "$FIX" --ver-le 6.9 6.10 2>/dev/null && \
+! bash "$FIX" --ver-le 6.10 6.9 2>/dev/null || { S_N2=0; bad "--ver-le 版本比较语义错"; }
+[[ $S_N2 -eq 1 ]] && ok "N2 枚举 + 三分支 + sort -V 版本比较"
+rm -rf "$MOCK2"
+
 # 检查 7-2：两制作器含 OpenClaw/Pi 勾选 + Node 运行时处理 + 预装包下载段
 S72=1
 for f in usb-v1.0.ps1 usb-v1.0.sh; do
