@@ -330,6 +330,95 @@ bash "$FIX" --ver-le 6.9 6.10 2>/dev/null && \
 [[ $S_N2 -eq 1 ]] && ok "N2 枚举 + 三分支 + sort -V 版本比较"
 rm -rf "$MOCK2"
 
+# S1 用例（设计 §5.3-4）：模块可卸载 → 调用顺序 cp→modprobe -r→modprobe→settle
+MOCK3=$(mktemp -d)
+mkdir -p "$MOCK3/fw/iwlwifi" "$MOCK3/libfw" "$MOCK3/log"
+touch "$MOCK3/fw/iwlwifi/iwlwifi-bz-b0-fm-c0-96.ucode"
+cat > "$MOCK3/index.json" <<'EOF'
+{"version":"t","devices":[{"id":"8086:272b","bus":"pci","name":"Intel BE200","module":"iwlwifi","firmware":["iwlwifi/*"],"min_kernel":"6.5"}]}
+EOF
+cat > "$MOCK3/lspci" <<'EOF'
+#!/usr/bin/env bash
+cat <<'LSPCI'
+01:00.0 Network controller [0280]: Intel BE200 [8086:272b] (rev 01)
+LSPCI
+EOF
+cat > "$MOCK3/sudo" <<'EOF'
+#!/usr/bin/env bash
+echo "sudo $*" >> "$MOCK_LOG"
+exec "$@"
+EOF
+cat > "$MOCK3/modprobe" <<'EOF'
+#!/usr/bin/env bash
+echo "modprobe $*" >> "$MOCK_LOG"
+[ "${MOCK_RMMOD_FAIL:-0}" = 1 ] && [ "$1" = "-r" ] && exit 1
+exit 0
+EOF
+cat > "$MOCK3/udevadm" <<'EOF'
+#!/usr/bin/env bash
+echo "udevadm $*" >> "$MOCK_LOG"
+exit 0
+EOF
+cat > "$MOCK3/ip" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "link show" ] && echo "2: wlan0: <BROADCAST,UP> state UP"
+EOF
+cat > "$MOCK3/uname" <<'EOF'
+#!/usr/bin/env bash
+[ "${1:-}" = "-r" ] && echo "6.12.95-amd64" || /usr/bin/uname "$@"
+EOF
+cat > "$MOCK3/tee" <<'EOF'
+#!/usr/bin/env bash
+echo "tee $(cat)" >> "$MOCK_LOG"
+exec /usr/bin/tee "$@"
+EOF
+chmod +x "$MOCK3"/{lspci,sudo,modprobe,udevadm,ip,uname,tee}
+S_N2B=1
+export MOCK_LOG="$MOCK3/log/calls.log"
+PATH="$MOCK3:$PATH" FW_ROOT="$MOCK3/fw" INDEX_JSON="$MOCK3/index.json" \
+  LIB_FIRMWARE="$MOCK3/libfw" NET_BRINGUP_LOG="$MOCK3/log/net.log" \
+  bash "$FIX" >/dev/null 2>&1
+# 调用顺序断言：modprobe -r 必须在 modprobe 之前（S1：已加载模块不重 probe）
+grep -q 'modprobe -r iwlwifi' "$MOCK_LOG" || { S_N2B=0; bad "缺 modprobe -r"; }
+L1=$(grep -n 'modprobe -r iwlwifi' "$MOCK_LOG" | head -1 | cut -d: -f1)
+L2=$(grep -n 'modprobe iwlwifi' "$MOCK_LOG" | head -1 | cut -d: -f1)
+[ -n "$L1" ] && [ -n "$L2" ] && [ "$L1" -lt "$L2" ] || { S_N2B=0; bad "modprobe -r 顺序错（必须在 modprobe 前）"; }
+# 卸载失败回退（pci → drivers_probe）
+: > "$MOCK_LOG"
+MOCK_RMMOD_FAIL=1 PATH="$MOCK3:$PATH" FW_ROOT="$MOCK3/fw" INDEX_JSON="$MOCK3/index.json" \
+  LIB_FIRMWARE="$MOCK3/libfw" NET_BRINGUP_LOG="$MOCK3/log/net.log" \
+  bash "$FIX" >/dev/null 2>&1
+grep -q 'tee 01:00.0' "$MOCK_LOG" || { S_N2B=0; bad "卸载失败未回退 drivers_probe"; }
+# G3：已绑定无接口分支——lspci 显示已绑定、ip 无 wlan、dmesg 报固件错误 → 换库内固件重走序列
+cat > "$MOCK3/lspci" <<'EOF'
+#!/usr/bin/env bash
+cat <<'LSPCI'
+01:00.0 Network controller [0280]: Intel BE200 [8086:272b] (rev 01)
+	Kernel driver in use: iwlwifi
+LSPCI
+EOF
+cat > "$MOCK3/dmesg" <<'EOF'
+#!/usr/bin/env bash
+echo "[   12.345678] iwlwifi 0000:01:00.0: firmware: failed to load iwlwifi-bz-b0-fm-c0-96.ucode (-2)"
+EOF
+cat > "$MOCK3/ip" <<'EOF'
+#!/usr/bin/env bash
+# 无线接口缺失（仅 lo/eth0 DOWN）；第二次调用起出现 wlan0（修复生效）
+N=$(cat "$MOCK3/ip-count" 2>/dev/null || echo 0); N=$((N+1)); echo "$N" > "$MOCK3/ip-count"
+if [ "$1 $2" = "link show" ]; then
+  [ "$N" -ge 2 ] && echo "3: wlan0: <BROADCAST,UP> state UP" || echo "2: eth0: <BROADCAST> state DOWN"
+fi
+EOF
+chmod +x "$MOCK3/dmesg" "$MOCK3/ip"
+: > "$MOCK_LOG"; : > "$MOCK3/ip-count"
+PATH="$MOCK3:$PATH" FW_ROOT="$MOCK3/fw" INDEX_JSON="$MOCK3/index.json" \
+  LIB_FIRMWARE="$MOCK3/libfw" NET_BRINGUP_LOG="$MOCK3/log/net.log" \
+  bash "$FIX" >/dev/null 2>&1
+grep -q 'modprobe -r iwlwifi' "$MOCK_LOG" || { S_N2B=0; bad "已绑定无接口未触发修复序列"; }
+[[ $S_N2B -eq 1 ]] && ok "N2 S1 修复序列：调用顺序 + 卸载失败回退 + dmesg 固件重试"
+unset MOCK_LOG
+rm -rf "$MOCK3"
+
 # 检查 7-2：两制作器含 OpenClaw/Pi 勾选 + Node 运行时处理 + 预装包下载段
 S72=1
 for f in usb-v1.0.ps1 usb-v1.0.sh; do

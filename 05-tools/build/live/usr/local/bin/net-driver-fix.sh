@@ -71,7 +71,66 @@ lookup_index() {
         "$INDEX_JSON" 2>/dev/null
 }
 
-repair_device() { :; }   # T3 实现本体（先留桩，T2 只验枚举与分支）
+wait_iface() {  # $1=秒上限：出现 state UP 接口即返回 0（轮询间隔 1s）
+    local i
+    for ((i=0; i<$1; i++)); do
+        ip link show 2>/dev/null | grep -q 'state UP' && return 0
+        sleep 1
+    done
+    return 1
+}
+
+# 修复序列（S1 定稿，每步带超时；设计 §5.3-4）
+# 纯固件修复不需要 depmod -a（modules.dep 与固件无关，徒增 overlay 写放大）
+repair_device() {  # $1=bus(pci|usb) $2=dbdf(可空) $3=module $4=固件glob(空格分隔)
+    local bus="$1" dbdf="$2" mod="$3" globs="$4" g src copied=0
+    for g in $globs; do
+        for src in $FW_ROOT/$g; do
+            [ -f "$src" ] || continue
+            sudo cp -L "$src" "$LIB_FIRMWARE/$(basename "$src")" && copied=$((copied+1))
+        done
+    done
+    if [ "$copied" -eq 0 ]; then
+        log "无可拷固件（$mod：$globs）"
+        return 1
+    fi
+    log "已拷入固件 $copied 个（$mod），重新加载驱动…"
+    local unbind_failed=0
+    sudo modprobe -r "$mod" 2>/dev/null || unbind_failed=1   # 关键：已加载模块不重 probe，必须卸了重载
+    if [ "$unbind_failed" -eq 0 ]; then
+        sudo modprobe "$mod" 2>/dev/null || log "modprobe $mod 返回非零（继续等待接口）"
+    elif [ "$bus" = pci ] && [ -n "$dbdf" ]; then
+        echo "$dbdf" | sudo tee /sys/bus/pci/drivers_probe >/dev/null   # 引用计数非零卸不掉 → 触发重新 probe
+    else
+        sudo udevadm trigger --action=change
+    fi
+    sudo udevadm settle --timeout=10 || true
+    if wait_iface 15; then
+        log "修复成功（$mod）：接口已出现"
+        echo "    网卡驱动修复成功。"
+        return 0
+    fi
+    log "修复未完成（$mod）：超时未出现接口"
+    return 1
+}
+
+# 设计 §5.3-3：已绑定但无接口（固件加载失败）→ 换库里固件重走修复序列
+fix_bound_no_iface() {
+    [ -f "$INDEX_JSON" ] || return 0
+    ip link show 2>/dev/null | grep -qE '^[0-9]+: (wlan|wlp|wlx)' && return 0   # 已有无线接口
+    local line mod rec
+    for line in $(dmesg 2>/dev/null | grep -Ei 'firmware.*(failed|error)' \
+                 | grep -Eo '(iwlwifi|mt79[0-9]+|rtw8[0-9]_[a-z0-9]+|ath1[12]k|brcmfmac)' \
+                 | sort -u); do
+        mod="$line"
+        rec=$(jq -er --arg m "$mod" \
+            '[.devices[] | select(.module==$m)][0] | [.module,(.firmware|join(" "))]|join("|")' \
+            "$INDEX_JSON" 2>/dev/null) || continue
+        log "检测到 $mod 固件加载失败，用固件库版本重试"
+        repair_device pci "" "$mod" "$(printf '%s' "$rec" | cut -d'|' -f2)" && return 0
+    done
+    return 1
+}
 
 # 单个设备分派：三分支（可修 / 内核太旧 / 未收录记日志）
 dispatch_one() {  # $1=vid:pid $2=dbdf(或-) $3=型号 $4=bus
@@ -109,6 +168,7 @@ main() {
         dispatch_one "$id" "$dbdf" "$name" usb
     done < <(list_unbound_usb)
     [ "$any" -eq 0 ] && echo "    未发现待修复的网卡。"
+    fix_bound_no_iface || true
     return 0
 }
 
