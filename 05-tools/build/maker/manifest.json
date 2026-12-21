@@ -1,6 +1,6 @@
 {
   "_comment": "AI 电脑维修 U盘 一键制作器 · 组件清单（S5 web 首次制作流程定稿版）。发布流程每次发布重写本文件；安装器启动时总是拉取最新 manifest —— 组件升级 = 改本文件，无需改安装器（方案 §2.5.4）。托管: usb.tokeneff.com/maker/（与主站分域，故障隔离）。v0.1 阶段 ventoy/winpe/memtest 仍为占位（K0 实测/P4.5 构建后填充），ai-repair-live 为真实可下载产物。",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "generated": "2026-11-21T01:14:55+0800",
   "launcher": {
     "version": "0.6.0",
@@ -75,10 +75,10 @@
     },
     {
       "name": "ai-repair-live",
-      "filename": "AI-Repair-Live-v0.3-20261014.iso",
-      "url": "https://usb.tokeneff.com/downloads/AI-Repair-Live-v0.3-20261014.iso",
-      "sizeBytes": 1587609600,
-      "sha256": "e1d22e55160e40f49acf2874995b5e985e4322b3ace997563b1c86413a7480fc",
+      "filename": "AI-Repair-Live-v0.5-20261221.iso",
+      "url": "https://usb.tokeneff.com/downloads/AI-Repair-Live-v0.5-20261221.iso",
+      "sizeBytes": 1545043968,
+      "sha256": "f181b3a5a0c676e3cc76ab4bac50510a3fc89c76e6fdf084c94eda2b9cb60411",
       "required": true,
       "notes": "本项目自产定制 Debian 12 Live 维修系统（live-build 产物），默认启动项。v0.3：内置 Claude 技能集（smart-diagnosis 智能诊断 / data-rescue 数据抢救 / systematic-debugging / verification-before-completion，随 ISO 静态分发），Token 签发与桌面直启。sha256 已实测。"
     },
@@ -164,5 +164,11 @@
       "editionKeyword": "Windows 11",
       "notes": "同 win10：Fido 式动态解析 + 微软服务器直链下载。Linux 安装器不处理本组件。"
     }
-  ]
+  ],
+  "firmwarePack": {
+    "url": "https://usb.tokeneff.com/downloads/firmware-pack.tar.gz",
+    "sizeBytes": 121196305,
+    "sha256": "77be767effe4641cd9959473550f8889090bb596543a5caebee8398b9ba9a7a1",
+    "notes": "离线固件库（N2）：WiFi 子集+index.json，制作/升级时增量拷入数据分区 firmware/；失败降级为仅 ISO 内置固件"
+  }
 }
