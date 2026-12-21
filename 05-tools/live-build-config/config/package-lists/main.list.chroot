@@ -32,6 +32,8 @@ git
 curl
 # JSON 解析（脚本读 manifest/settings.json）
 jq
+# node 运行时依赖（官方 tarball 需 libatomic.so.1；node-setup hook 构建期验证，缺则构建失败）
+libatomic1
 # 数据备份增量同步（backup-user-data.sh）
 rsync
 # 中文图形化菜单（主菜单/离线菜单；Debian 包名 whiptail，源自 newt）

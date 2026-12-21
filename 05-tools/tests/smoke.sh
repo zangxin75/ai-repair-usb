@@ -279,6 +279,8 @@ assert 'Pin-Priority: 990' in t
 PYCHK
 grep -q '^rfkill$' live-build-config/config/package-lists/main.list.chroot \
   || { S_N1=0; bad "main.list.chroot 缺 rfkill"; }
+grep -q '^libatomic1$' live-build-config/config/package-lists/main.list.chroot \
+  || { S_N1=0; bad "main.list.chroot 缺 libatomic1（node 运行时依赖，缺则 hook 构建失败）"; }
 [[ $S_N1 -eq 1 ]] && ok "N1 backports 两文件 + rfkill 齐备"
 
 echo
