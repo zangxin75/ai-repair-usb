@@ -1,4 +1,6 @@
-# 仅内核+固件+regulatory 钉 bookworm-backports（设计 §4）；其余包不动
-Package: linux-image-amd64 linux-image-6.12.* firmware-linux-nonfree firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-misc-nonfree wireless-regdb
+# 仅内核+固件家族+regulatory 钉 bookworm-backports（设计 §4）；
+# 固件用 firmware-* glob——家族必须整体同代（Debian 硬约束：firmware-linux 依赖 firmware-linux-nonfree 同版本、
+# bpo firmware-realtek 与旧 firmware-realtek-rtl8723cs-bt Conflicts），逐包点名会漏拉依赖家族成员。
+Package: linux-image-amd64 linux-image-6.12.* firmware-* wireless-regdb
 Pin: release n=bookworm-backports
 Pin-Priority: 990
