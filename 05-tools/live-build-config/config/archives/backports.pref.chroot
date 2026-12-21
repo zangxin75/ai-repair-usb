@@ -1,0 +1,4 @@
+# 仅内核+固件+regulatory 钉 bookworm-backports（设计 §4）；其余包不动
+Package: linux-image-amd64 linux-image-6.12.* firmware-linux-nonfree firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-misc-nonfree wireless-regdb
+Pin: release n=bookworm-backports
+Pin-Priority: 990

@@ -257,6 +257,25 @@ sys.exit(1)
 PYCHK
 [[ $S71B -eq 1 ]] && ok "manifest launcher 钉值与 repair-on-windows.ps1 实物一致"
 
+echo
+echo "=== 离线联网 N1：backports 钉版与 rfkill（设计 §4） ==="
+S_N1=1
+ARC="live-build-config/config/archives"
+grep -q 'bookworm-backports.*non-free-firmware' "$ARC/backports.list.chroot" 2>/dev/null \
+  || { S_N1=0; bad "backports.list.chroot 缺 bookworm-backports + non-free-firmware"; }
+python3 - "$ARC/backports.pref.chroot" <<'PYCHK' 2>/dev/null || { S_N1=0; bad "backports.pref 钉版越白名单（只许 linux-image*/firmware-*/wireless-regdb）"; }
+import re,sys
+t=open(sys.argv[1],encoding='utf-8').read()
+m=re.search(r'^Package:\s*(.+)$',t,re.M)
+assert m, 'no Package line'
+pkgs=m.group(1).split()
+assert pkgs and all(re.match(r'^(linux-image|firmware-|wireless-regdb)',p) for p in pkgs), pkgs
+assert 'Pin-Priority: 990' in t
+PYCHK
+grep -q '^rfkill$' live-build-config/config/package-lists/main.list.chroot \
+  || { S_N1=0; bad "main.list.chroot 缺 rfkill"; }
+[[ $S_N1 -eq 1 ]] && ok "N1 backports 两文件 + rfkill 齐备"
+
 # 检查 7-2：两制作器含 OpenClaw/Pi 勾选 + Node 运行时处理 + 预装包下载段
 S72=1
 for f in usb-v1.0.ps1 usb-v1.0.sh; do

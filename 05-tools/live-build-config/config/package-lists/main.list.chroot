@@ -44,6 +44,8 @@ network-manager
 wpasupplicant
 # iPhone 个人热点支持守护进程（ipheth 为内核模块，随内核自带，无需装包）
 usbmuxd
+# 飞行模式/Fn 无线软硬阻塞解除（net-wizard.sh 自检依赖，设计 §4）
+rfkill
 
 # ===== 硬件诊断（设计 §2.2.2） =====
 # 硬盘 SMART 检测（smartctl）
