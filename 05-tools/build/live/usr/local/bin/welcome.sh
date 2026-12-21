@@ -3,17 +3,18 @@
 #
 # 用途：Live 系统自动登录后由 xfce4-terminal 自动调用，完成启动五步编排：
 #   第1步 挂载 Ventoy 数据分区（mount-ventoy-data.sh → /mnt/ventoy）
-#   第2步 网络五级诊断（check-network.sh；失败给「重试/重新配网/离线模式」三选）
+#   第2步 网络引导（设计 §3：2.0 恢复已存 WiFi 回连 → 五级诊断 → ①级失败自动进
+#        中文向导 net-wizard.sh；130/②⑤级回落三选，10 一律进离线）
 #   第3步 凭证：读 /mnt/ventoy/config/auth_token，无则引导输入并写回（权限 600）
 #   第4步 中文使用说明（结论先行，每屏 ≤7 行）
 #   第5步 主菜单（main-menu.sh；离线模式传 --offline）
 #   另：解包 update-claude.sh 下载的 claude-code 更新包到可写层优先加载，失败静默回退内置版
 #
 # 调用方：xfce4-terminal 自启动项（Live 系统自动登录后）
-# 依赖命令：whiptail mount-ventoy-data.sh check-network.sh main-menu.sh offline-menu.sh nmtui
+# 依赖命令：whiptail mount-ventoy-data.sh check-network.sh net-wizard.sh net-persist.sh main-menu.sh offline-menu.sh
 set -euo pipefail
 
-VENTOY_MNT="/mnt/ventoy"
+VENTOY_MNT="${VENTOY_MNT:-/mnt/ventoy}"   # 测试口（smoke 指夹具）
 CONFIG_DIR="$VENTOY_MNT/config"
 TOKEN_FILE="$CONFIG_DIR/auth_token"
 UPDATE_PKG="$CONFIG_DIR/claude-code-latest.tar.gz"
@@ -54,24 +55,51 @@ if [[ $OFFLINE -eq 0 && -f "$UPDATE_PKG" ]]; then
     fi
 fi
 
-# ---------- 第2步：网络五级诊断 ----------
+# ---------- 第2步【重构】网络引导（设计 §3） ----------
 OFFLINE_NET=0
 say "第2步/共5步：检查网络与 AI 网关"
+
+# 2.0 恢复已存 WiFi 配置并轮询回连（≤30s；WiFi 关联需 5-15s，不等则五级诊断必误判）
+if [[ $OFFLINE -eq 0 && -d "$CONFIG_DIR/system-connections" ]] \
+   && ls "$CONFIG_DIR/system-connections"/*.nmconnection >/dev/null 2>&1; then
+    echo "    正在恢复已保存的 WiFi 配置…"
+    net-persist.sh restore || true
+    for _ in $(seq 1 "${WELCOME_POLL_MAX:-30}"); do
+        ip link show 2>/dev/null | grep -q "state UP" && break
+        sleep 1
+    done
+fi
+
 while true; do
     if check-network.sh; then
         echo "    网络与 AI 网关连接正常。"
         break
+    else
+        net_rc=$?
     fi
-    # check-network.sh 已输出分级中文原因与建议
+    # ①级失败（无已连接网卡，含有网卡未连接）→ 自动进中文向导（设计 §3 关键决策）；
+    # 自动重入限两轮（向导报成功但诊断仍失败时防止无界重入，之后交还用户三选）
+    if [[ $net_rc -eq 1 && ${AUTO_WIZ_ROUNDS:-0} -lt 2 ]]; then
+        AUTO_WIZ_ROUNDS=$(( ${AUTO_WIZ_ROUNDS:-0} + 1 ))
+        wiz_rc=0; net-wizard.sh || wiz_rc=$?
+        case "$wiz_rc" in
+            0)  continue ;;                    # 向导联网成功 → 重跑五级诊断确认
+            10) OFFLINE_NET=1; break ;;        # 通用规则：10 一律进离线菜单
+            *)  ;;                             # 130 取消 → 落到三选菜单
+        esac
+    fi
+    # ②~⑤级失败（及 130 取消回落）：三选菜单保留，「重新配网」从 nmtui 换 net-wizard
     CHOICE=$(whiptail --title "网络检查未通过" --menu \
         "网络或 AI 网关未连通。请选择下一步：" 15 60 3 \
         "1" "重试（重新检测）" \
-        "2" "重新配网（WiFi/有线设置）" \
+        "2" "重新配网（WiFi/手机共享/网线）" \
         "3" "进入离线模式（本地工具可用）" \
         3>&1 1>&2 2>&3) || { OFFLINE_NET=1; break; }
     case "$CHOICE" in
         1) continue ;;
-        2) nmtui || true; continue ;;
+        2) wiz_rc=0; net-wizard.sh || wiz_rc=$?
+           [[ $wiz_rc -eq 10 ]] && { OFFLINE_NET=1; break; }
+           continue ;;
         3) OFFLINE_NET=1; break ;;
     esac
 done

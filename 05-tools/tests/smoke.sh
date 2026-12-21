@@ -631,6 +631,90 @@ rc=$?
 [[ $S_WIZ2 -eq 1 ]] && ok "N3 手机共享：轮询新网卡 → 重跑诊断 → 0"
 rm -rf "$MOCK5"
 
+echo
+echo "=== 离线联网 N3：welcome.sh 第2步重构（设计 §3/§7） ==="
+MOCK6=$(mktemp -d)
+mkdir -p "$MOCK6/ventoy/config/system-connections" "$MOCK6/log"
+touch "$MOCK6/ventoy/config/system-connections/u1.nmconnection"
+echo "tok_dummy" > "$MOCK6/ventoy/config/auth_token"
+cat > "$MOCK6/check-network.sh" <<'EOF'
+#!/usr/bin/env bash
+N=$(cat "$MOCK6/cn-count" 2>/dev/null || echo 0); N=$((N+1)); echo "$N" > "$MOCK6/cn-count"
+MODE=$(cat "$MOCK6/cn-mode" 2>/dev/null)
+[ "$MODE" = "always-fail-1" ] && exit 1
+[ "$N" -ge 2 ] && exit 0
+exit 1
+EOF
+cat > "$MOCK6/net-wizard.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "wizard-called" >> "$MOCK6/log/calls.log"
+exit "$(cat "$MOCK6/wiz-rc" 2>/dev/null || echo 0)"
+EOF
+cat > "$MOCK6/net-persist.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "persist-$1" >> "$MOCK6/log/calls.log"
+EOF
+cat > "$MOCK6/offline-menu.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "OFFLINE_MARKER"
+EOF
+cat > "$MOCK6/main-menu.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "MAINMENU_MARKER"
+EOF
+cat > "$MOCK6/mount-ventoy-data.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+cat > "$MOCK6/ip" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "link show" ] && echo "2: wlan0: <BROADCAST,UP> state UP"
+EOF
+cat > "$MOCK6/curl" <<'EOF'
+#!/usr/bin/env bash
+echo 200
+EOF
+cat > "$MOCK6/whiptail" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *--msgbox*) exit 0 ;; esac   # msgbox 直通不耗答案（与 MOCK5/MOCK7 一致）
+ANS=$(head -n1 "$MOCK6/answers" 2>/dev/null) || exit 1
+sed -i 1d "$MOCK6/answers" 2>/dev/null
+[ -z "$ANS" ] || [ "$ANS" = "CANCEL" ] && exit 1
+echo "$ANS" >&3   # fd3 才是捕获管道（3>&1 1>&2 2>&3 惯用法）
+EOF
+cat > "$MOCK6/sudo" <<'EOF'
+#!/usr/bin/env bash
+exec "$@"
+EOF
+chmod +x "$MOCK6"/{check-network.sh,net-wizard.sh,net-persist.sh,offline-menu.sh,main-menu.sh,mount-ventoy-data.sh,ip,curl,whiptail,sudo}
+S_WEL=1
+run_welcome() {  # $1=wiz-rc $2=cn-mode $3=answers
+    echo "$1" > "$MOCK6/wiz-rc"; echo "$2" > "$MOCK6/cn-mode"
+    printf '%s\n' $3 > "$MOCK6/answers"
+    : > "$MOCK6/cn-count"; : > "$MOCK6/log/calls.log"
+    PATH="$MOCK6:$PATH" VENTOY_MNT="$MOCK6/ventoy" WELCOME_POLL_MAX=2 MOCK6="$MOCK6" \
+      bash "$BIN/welcome.sh" 2>&1
+}
+# 路径A：wizard 修好（rc=0）→ 重跑诊断 → 进主菜单；且 2.0 恢复被调用
+OUT=$(run_welcome 0 ok "1")
+printf '%s' "$OUT" | grep -q 'MAINMENU_MARKER' || { S_WEL=0; bad "wizard 成功后未进主菜单"; }
+grep -q 'persist-restore' "$MOCK6/log/calls.log" || { S_WEL=0; bad "2.0 未调 net-persist restore"; }
+# 路径B：wizard rc=10（选离线）→ exec offline-menu
+OUT=$(run_welcome 10 always-fail-1 "1")
+printf '%s' "$OUT" | grep -q 'OFFLINE_MARKER' || { S_WEL=0; bad "wizard rc=10 未进离线菜单"; }
+# 路径C：wizard rc=130（取消）→ 落到三选菜单选 3 → 离线
+OUT=$(run_welcome 130 always-fail-1 "3")
+printf '%s' "$OUT" | grep -q 'OFFLINE_MARKER' || { S_WEL=0; bad "wizard rc=130 后三选 3 未进离线菜单"; }
+# 回连超时路径：ip 恒无 UP → 2.0 轮询超时后照常进诊断（不卡死）
+cat > "$MOCK6/ip" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "link show" ] && echo "2: eth0: <BROADCAST> state DOWN"
+EOF
+OUT=$(run_welcome 0 ok "1")
+printf '%s' "$OUT" | grep -q 'MAINMENU_MARKER' || { S_WEL=0; bad "回连超时路径未继续流程"; }
+[[ $S_WEL -eq 1 ]] && ok "N3 welcome 集成：2.0 恢复 + ①级自动进向导 + 0/10/130 分派 + 超时路径"
+rm -rf "$MOCK6"
+
 # 检查 7-2：两制作器含 OpenClaw/Pi 勾选 + Node 运行时处理 + 预装包下载段
 S72=1
 for f in usb-v1.0.ps1 usb-v1.0.sh; do
