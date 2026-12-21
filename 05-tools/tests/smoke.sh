@@ -487,6 +487,126 @@ grep -q 'nmcli connection reload' "$MOCK_LOG" || { S_N3P=0; bad "恢复后未 re
 unset MOCK_LOG
 rm -rf "$MOCK4"
 
+echo
+echo "=== 离线联网 N3：net-wizard 向导（设计 §6/§7） ==="
+WIZ="$BIN/net-wizard.sh"
+MOCK5=$(mktemp -d)
+mkdir -p "$MOCK5/log"
+# mock nmcli：-t 表单分支按 *dev wifi list* / *connection show --active* 区分；
+# connect 记录参数并按 SSID 分流（BadPwd=密码错误、WeirdErr=未知文案、PortalNet=连上但 captive）
+cat > "$MOCK5/nmcli" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = "-t" ]; then
+  case "$*" in
+    *"dev wifi list"*)          cat "$MOCK5/nm-scan.txt" 2>/dev/null; exit 0 ;;
+    *"connection show --active"*)
+      s=$(cat "$MOCK5/last-ssid" 2>/dev/null)
+      [ -n "$s" ] && echo "$s:uuid-$s"; exit 0 ;;
+  esac
+  exit 0
+fi
+if [ "$1" = "dev" ] && [ "$2" = "wifi" ] && [ "$3" = "rescan" ]; then exit 0; fi
+if [ "$1" = "dev" ] && [ "$2" = "wifi" ] && [ "$3" = "connect" ]; then
+  echo "connect $*" >> "$WIZ_LOG"
+  echo "$4" > "$MOCK5/last-ssid"
+  case "$4" in
+    BadPwd)    echo "Error: Connection activation failed: (7) Secrets were required, but not provided." >&2; exit 4 ;;
+    WeirdErr)  echo "Error: frobnicate zqxjkvb subsystem melted." >&2; exit 4 ;;
+    *)         exit 0 ;;
+  esac
+fi
+exit 0
+EOF
+# mock whiptail：msgbox 直通（不耗答案）；yesno 耗一答 y→0；menu/inputbox/passwordbox 耗一答回显
+cat > "$MOCK5/whiptail" <<'EOF'
+#!/usr/bin/env bash
+echo "W $*" >> "$WIZ_LOG"
+case "$*" in *--msgbox*) exit 0 ;; esac
+ANS=$(head -n1 "$WIZ_ANSWERS" 2>/dev/null); [ -z "$ANS" ] && exit 1
+sed -i 1d "$WIZ_ANSWERS"
+[ "$ANS" = "CANCEL" ] && exit 1
+case "$*" in
+  *--yesno*) [ "$ANS" = "y" ] && exit 0 || exit 1 ;;
+esac
+echo "$ANS" >&3   # 捕获惯用法 3>&1 1>&2 2>&3 下：fd3 才是捕获管道（写 fd1 会被甩到 stderr，选择恒空——critic 实证）
+EOF
+# mock 其余：rfkill 无阻塞（G5：防真改宿主无线）/ip 恒有 wlan0/check-network 由 MOCK_NET_RC 控/firefox 记录
+cat > "$MOCK5/rfkill" <<'EOF'
+#!/usr/bin/env bash
+echo "phy0: Wireless LAN"
+echo "	Soft blocked: no"
+echo "	Hard blocked: no"
+EOF
+cat > "$MOCK5/ip" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "-brief link" ] && { echo "wlan0 UP aa:bb:cc:dd:ee:ff"; exit 0; }
+[ "$1 $2" = "link show" ] && echo "2: wlan0: <BROADCAST,UP> state UP"
+EOF
+cat > "$MOCK5/check-network.sh" <<'EOF'
+#!/usr/bin/env bash
+exit "${MOCK_NET_RC:-0}"
+EOF
+cat > "$MOCK5/net-driver-fix.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "fix-called" >> "$WIZ_LOG"
+EOF
+cat > "$MOCK5/net-persist.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "persist $*" >> "$WIZ_LOG"
+EOF
+cat > "$MOCK5/firefox-esr" <<'EOF'
+#!/usr/bin/env bash
+echo "firefox-opened" >> "$WIZ_LOG"
+EOF
+cat > "$MOCK5/sleep" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+cat > "$MOCK5/sudo" <<'EOF'
+#!/usr/bin/env bash
+exec "$@"
+EOF
+chmod +x "$MOCK5"/*
+S_WIZ=1
+export WIZ_LOG="$MOCK5/log/wiz.log"
+run_wiz() {  # $1=scan内容 $2=answers(空格分隔) $3=MOCK_NET_RC
+    printf '%s\n' "$1" > "$MOCK5/nm-scan.txt"
+    printf '%s\n' $2 > "$MOCK5/answers"
+    : > "$WIZ_LOG"; rm -f "$MOCK5/last-ssid"
+    MOCK_NET_RC="$3" PATH="$MOCK5:$PATH" WIZ_ANSWERS="$MOCK5/answers" \
+      MOCK5="$MOCK5" SCAN_DWELL=0 WPA_WAIT=2 POLL_IFACE=2 \
+      bash "$WIZ" 2>&1
+    return $?
+}
+# 路径A：选 WiFi→选第1项→要密码→连上→记住→rc=0（答案：菜单1/列表1/yesno y/密码/记住 y）
+OUT=$(run_wiz "HomeWifi:78:WPA2" "1 1 y pw123 y" 0); rc=$?
+[ "$rc" = 0 ] || { S_WIZ=0; bad "连接成功应退出 0（实得 $rc）：$OUT"; }
+grep -q 'persist save uuid-HomeWifi' "$WIZ_LOG" || { S_WIZ=0; bad "记住网络未调 net-persist save"; }
+# 路径B：密码错误归类（BadPwd）→ 重试菜单选 3 返回 → rc=130，且输出含「密码错误」
+OUT=$(run_wiz "BadPwd:78:WPA2" "1 1 y pw 3" 0); rc=$?
+[ "$rc" = 130 ] || { S_WIZ=0; bad "取消返回应 130（实得 $rc）"; }
+printf '%s' "$OUT" | grep -q '密码错误' || { S_WIZ=0; bad "密码错误归类缺失：$OUT"; }
+# 路径B2：未知文案兜底（G6/Review Focus 2）→ 输出「连接失败（」兜底文案
+OUT=$(run_wiz "WeirdErr:60:WPA2" "1 1 y pw 3" 0); rc=$?
+printf '%s' "$OUT" | grep -q '连接失败（' || { S_WIZ=0; bad "未知文案兜底缺失：$OUT"; }
+# 路径C：主菜单选 4 离线 → rc=10（契约设计 §7）
+OUT=$(run_wiz "HomeWifi:78:WPA2" "4" 0); rc=$?
+[ "$rc" = 10 ] || { S_WIZ=0; bad "离线模式应退出 10（实得 $rc）"; }
+# captive portal（G2/设计 §6）：连上但五级诊断 ④ 不通 → 提示网页认证，选 y 打开 firefox
+OUT=$(run_wiz "PortalNet:80:WPA2" "1 1 y pw y n" 4); rc=$?
+[ "$rc" = 0 ] || { S_WIZ=0; bad "captive 流程应 0（实得 $rc）"; }
+for _ in 1 2 3 4 5; do grep -q 'firefox-opened' "$WIZ_LOG" && break; sleep 0.4; done   # firefox 后台启动，等竞态窗口
+grep -q 'firefox-opened' "$WIZ_LOG" || { S_WIZ=0; bad "captive 未打开浏览器"; }
+# 开放网络：无密码直连（connect 参数不得含 password）
+OUT=$(run_wiz "CafeNet:65:--" "1 1 n n" 0); rc=$?
+[ "$rc" = 0 ] || { S_WIZ=0; bad "开放网络应 0（实得 $rc）"; }
+grep -q 'connect CafeNet' "$WIZ_LOG" && ! grep -q 'connect CafeNet password' "$WIZ_LOG" \
+  || { S_WIZ=0; bad "开放网络误带密码"; }
+# 隐藏网络：选末项手动输入 SSID
+OUT=$(run_wiz "HomeWifi:78:WPA2" "1 2 HiddenNet y pw n" 0); rc=$?
+grep -q 'connect HiddenNet' "$WIZ_LOG" || { S_WIZ=0; bad "隐藏网络手动输入未生效：$OUT"; }
+[[ $S_WIZ -eq 1 ]] && ok "N3 向导：0/10/130 契约+密码/未知归类+captive+开放+隐藏+持久化"
+
 # 检查 7-2：两制作器含 OpenClaw/Pi 勾选 + Node 运行时处理 + 预装包下载段
 S72=1
 for f in usb-v1.0.ps1 usb-v1.0.sh; do
