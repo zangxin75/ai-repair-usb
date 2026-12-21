@@ -771,6 +771,9 @@ EOF
 echo "fw-content-a" > "$MOCK8/fwsrc/iwlwifi/iwlwifi-a.ucode"
 echo "fw-content-b" > "$MOCK8/fwsrc/iwlwifi/iwlwifi-real-b.ucode"
 ln -s iwlwifi-real-b.ucode "$MOCK8/fwsrc/iwlwifi/iwlwifi-link-b.ucode"
+# 深层软链（ath11k/WCN6855/hw2.1 结构复刻：目录下全是软链，包内父目录尚不存在）
+mkdir -p "$MOCK8/fwsrc/iwlwifi/deep"
+ln -s ../iwlwifi-real-b.ucode "$MOCK8/fwsrc/iwlwifi/deep/link.ucode"
 echo "fw-rtw" > "$MOCK8/fwsrc/rtw89/rtw8852b_fw.bin"
 echo "fw-mt" > "$MOCK8/fwsrc/mediatek/BT_RAM_CODE_MT7961.bin"
 echo "fw-ath" > "$MOCK8/fwsrc/ath12k/QCNCM865-amss.bin"
@@ -797,6 +800,7 @@ assert not any('garbage' in str(v) for v in ids.values())
 PYCHK
 [ -z "$(find "$MOCK8/out/firmware-pack" -type l)" ] || { S_MFP=0; bad "包内残留符号链接"; }
 [ -f "$MOCK8/out/firmware-pack/iwlwifi/iwlwifi-link-b.ucode" ] || { S_MFP=0; bad "软链目标内容丢失"; }
+[ -f "$MOCK8/out/firmware-pack/iwlwifi/deep/link.ucode" ] || { S_MFP=0; bad "深层软链父目录未建或内容丢失（WCN6855 hw2.1 结构）"; }
 ls "$MOCK8/out/firmware-pack"/LICENCE.* >/dev/null 2>&1 || { S_MFP=0; bad "LICENCE 未携带"; }
 [ -f "$MOCK8/out/firmware-pack.tar.gz" ] || { S_MFP=0; bad "未产出 tar.gz"; }
 [ -f "$MOCK8/out/firmware-pack/SHA256SUMS" ] || { S_MFP=0; bad "未产出 SHA256SUMS"; }

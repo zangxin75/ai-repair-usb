@@ -68,7 +68,9 @@ for d in $VENDOR_DIRS; do
     (cd "$SRC/$d" && find . -type f -exec cp --parents {} "$PKG/$d/" \;)
     (cd "$SRC/$d" && find . -type l | while read -r l; do
         tgt=$(readlink -f "$l") || continue
-        [ -f "$tgt" ] && cp -L "$tgt" "$PKG/$d/$l"
+        [ -f "$tgt" ] || continue
+        mkdir -p "$PKG/$d/$(dirname "$l")"   # 深层软链（ath11k/hw2.1 结构）父目录可能尚未由 find -type f 创建
+        cp -L "$tgt" "$PKG/$d/$l"
     done)
 done
 # LICENCE 携带（再分发合规，设计 §5.5-3）
