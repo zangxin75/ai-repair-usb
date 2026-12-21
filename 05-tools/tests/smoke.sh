@@ -607,6 +607,30 @@ OUT=$(run_wiz "HomeWifi:78:WPA2" "1 2 HiddenNet y pw n" 0); rc=$?
 grep -q 'connect HiddenNet' "$WIZ_LOG" || { S_WIZ=0; bad "隐藏网络手动输入未生效：$OUT"; }
 [[ $S_WIZ -eq 1 ]] && ok "N3 向导：0/10/130 契约+密码/未知归类+captive+开放+隐藏+持久化"
 
+# 手机共享分支（T6）：mock ip 轮询第 3 次出现 usb0 → NM DHCP → 重跑诊断（MOCK_NET_RC=0）→ rc=0
+# msgbox 直通不耗答案 → 答案序列只含主菜单一答
+cat > "$MOCK5/ip" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "-brief link" ] || [ "$1 $2" = "link show" ] || exit 0
+N=$(cat "$MOCK5/ip-count" 2>/dev/null || echo 0); N=$((N+1)); echo "$N" > "$MOCK5/ip-count"
+if [ "$1 $2" = "-brief link" ]; then
+  [ "$N" -ge 3 ] && echo "usb0 UP aa:bb:cc:dd:ee:ff" || echo "wlan0 UP aa:bb:cc:dd:ee:ff"
+else
+  [ "$N" -ge 3 ] && echo "2: usb0: <BROADCAST,UP> state UP" || echo "2: wlan0: <BROADCAST,UP> state UP"
+fi
+EOF
+chmod +x "$MOCK5/ip"
+S_WIZ2=1
+: > "$MOCK5/ip-count"; : > "$MOCK5/log/wiz.log"
+printf '%s\n' "2" > "$MOCK5/answers"
+MOCK_NET_RC=0 PATH="$MOCK5:$PATH" WIZ_ANSWERS="$MOCK5/answers" \
+  MOCK5="$MOCK5" SCAN_DWELL=0 WPA_WAIT=2 POLL_IFACE=8 WIZ_LOG="$MOCK5/log/wiz.log" \
+  bash "$WIZ" >/dev/null 2>&1
+rc=$?
+[ "$rc" = 0 ] || { S_WIZ2=0; bad "手机共享轮询出网卡后应 0（实得 $rc）"; }
+[[ $S_WIZ2 -eq 1 ]] && ok "N3 手机共享：轮询新网卡 → 重跑诊断 → 0"
+rm -rf "$MOCK5"
+
 # 检查 7-2：两制作器含 OpenClaw/Pi 勾选 + Node 运行时处理 + 预装包下载段
 S72=1
 for f in usb-v1.0.ps1 usb-v1.0.sh; do

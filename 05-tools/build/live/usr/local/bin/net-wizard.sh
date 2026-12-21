@@ -146,7 +146,35 @@ wifi_branch() {
 }
 
 # ---------- 主菜单 ----------
-usb_tether_branch() { return 130; }   # T6 补本体（落地前窗口期选 2 不违反 0/10/130 契约）
+# 手机 USB 共享（设计 §6-[2]）：分步引导 → 轮询新网卡出现 → NM 自动 DHCP → 重跑五级诊断
+usb_tether_branch() {
+    wiz --msgbox "安卓手机：
+1. 用数据线连接手机与电脑
+2. 手机上打开「设置 → 个人热点 → USB 网络共享」
+
+苹果手机：
+1. 打开「个人热点」
+2. 用数据线连接，在手机上点「信任」" 14 62 || return 130
+    wiz --msgbox "完成后按回车，开始等待网络就绪（最长 ${POLL_IFACE} 秒）。" 8 60 || return 130
+    # 轮询等新网卡出现（usb0/usb1/enx… 常见命名；ip -brief 输出格式：名字 状态 MAC 旗标）
+    local i
+    for ((i=0; i<POLL_IFACE; i+=2)); do
+        if ip -brief link show 2>/dev/null | grep -E '^(usb[0-9]|enx|wwan)[^ ]*[[:space:]]+UP[[:space:]]' >/dev/null; then
+            echo "    已检测到手机共享网卡，等待获取地址…"
+            sleep 3   # NM 自动 DHCP
+            if check-network.sh --quiet 2>/dev/null; then
+                wiz --msgbox "手机共享网络已就绪！" 7 44 || true
+                return 0
+            fi
+            rerun_check
+            return $?
+        fi
+        echo "    等待手机共享网络出现…($i/${POLL_IFACE}s)"
+        sleep 2
+    done
+    wiz --msgbox "未检测到手机共享网卡。\n请确认：数据线插稳 / 手机已开 USB 网络共享 / 手机未锁屏休眠。\n（部分电脑 BIOS 禁用 USB 网络，可换安卓机或插网线。）" 13 62 || true
+    menu_main
+}
 menu_main() {
     echo "    当前网络接口："
     iface_list
