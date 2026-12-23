@@ -239,7 +239,7 @@ for c in m['components']:
 sys.exit(1)
 PYCHK
 done
-grep -q '"version": "1.3.0"' "$MAKER/manifest.json" || { S71=0; bad "manifest 版本应为 1.3.0"; }
+grep -q '"version": "1.3.1"' "$MAKER/manifest.json" || { S71=0; bad "manifest 版本应为 1.3.1"; }
 [[ $S71 -eq 1 ]] && ok "manifest 1.3.0：node/openclaw/pi 组件已钉 url+sha256"
 
 # 检查 7-1b：manifest launcher 钉值 = repair-on-windows.ps1 实物（sha256+sizeBytes 双钉）

@@ -75,10 +75,10 @@
     },
     {
       "name": "ai-repair-live",
-      "filename": "AI-Repair-Live-v0.5-20261221.iso",
-      "url": "https://usb.tokeneff.com/downloads/AI-Repair-Live-v0.5-20261221.iso",
-      "sizeBytes": 1545043968,
-      "sha256": "f181b3a5a0c676e3cc76ab4bac50510a3fc89c76e6fdf084c94eda2b9cb60411",
+      "filename": "AI-Repair-Live-v0.6-20261221.iso",
+      "url": "https://usb.tokeneff.com/downloads/AI-Repair-Live-v0.6-20261221.iso",
+      "sizeBytes": 1557233664,
+      "sha256": "8a4fef0cfd1142f7d062a39bd70bb61372564fe2bedbb0ee9c4906b3bbfbfdef",
       "required": true,
       "notes": "本项目自产定制 Debian 12 Live 维修系统（live-build 产物），默认启动项。v0.3：内置 Claude 技能集（smart-diagnosis 智能诊断 / data-rescue 数据抢救 / systematic-debugging / verification-before-completion，随 ISO 静态分发），Token 签发与桌面直启。sha256 已实测。"
     },
@@ -170,11 +170,5 @@
     "sizeBytes": 121196305,
     "sha256": "77be767effe4641cd9959473550f8889090bb596543a5caebee8398b9ba9a7a1",
     "notes": "离线固件库（N2）：WiFi 子集+index.json，制作/升级时增量拷入数据分区 firmware/；失败降级为仅 ISO 内置固件"
-  },
-  "ai-repair-live": {
-    "version": "v0.6-20261221",
-    "url": "https://usb.tokeneff.com/downloads/AI-Repair-Live-v0.6-20261221.iso",
-    "sha256": "8a4fef0cfd1142f7d062a39bd70bb61372564fe2bedbb0ee9c4906b3bbfbfdef",
-    "size": 1557233664
   }
 }
