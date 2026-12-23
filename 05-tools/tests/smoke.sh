@@ -896,10 +896,10 @@ grep -q 'api\.tokeneff\.com' "$MAKER/repair-on-windows.ps1" "$MAKER/usb-v1.0.ps1
 # 检查 7-4：制作器版本 1.7.5（四处全改：ps1 头注释+常量、sh 头注释+常量）
 S74=1
 # 不用 ^ 锚定：ps1 必须带 UTF-8 BOM（PS 5.1 zh-CN 无 BOM 按 GBK 解析必炸，e888564 教训），BOM 在行首
-grep -q "usb-v1.0.ps1 版本: 1.8.0" "$MAKER/usb-v1.0.ps1" || { S74=0; bad "ps1 头注释版本未升 1.8.0"; }
-grep -q "ScriptVersion   = '1.8.0'" "$MAKER/usb-v1.0.ps1" || { S74=0; bad "ps1 常量版本未升 1.8.0"; }
-grep -q "^# usb-v1.0.sh 版本: 1.8.0" "$MAKER/usb-v1.0.sh" || { S74=0; bad "sh 头注释版本未升 1.8.0"; }
-grep -q 'SCRIPT_VERSION="1.8.0"' "$MAKER/usb-v1.0.sh" || { S74=0; bad "sh 常量版本未升 1.8.0"; }
+grep -q "usb-v1.0.ps1 版本: 1.9.0" "$MAKER/usb-v1.0.ps1" || { S74=0; bad "ps1 头注释版本应为 1.9.0"; }
+grep -q "ScriptVersion   = '1.9.0'" "$MAKER/usb-v1.0.ps1" || { S74=0; bad "ps1 常量版本应为 1.9.0"; }
+grep -q "^# usb-v1.0.sh 版本: 1.9.0" "$MAKER/usb-v1.0.sh" || { S74=0; bad "sh 头注释版本应为 1.9.0"; }
+grep -q 'SCRIPT_VERSION="1.9.0"' "$MAKER/usb-v1.0.sh" || { S74=0; bad "sh 常量版本应为 1.9.0"; }
 # 首页页头版本章必须与 sh 常量一致（派生钉：改版本忘改首页会在这里报错）
 __iv=$(grep -oE 'SCRIPT_VERSION="[0-9.]+"' "$MAKER/usb-v1.0.sh" | head -n1 | grep -oE '[0-9.]+')
 grep -q "制作器 v${__iv}" "$MAKER/index.html" || { S74=0; bad "首页页头未标注「制作器 v${__iv}」"; }

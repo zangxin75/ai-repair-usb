@@ -1,7 +1,9 @@
-﻿# usb-v1.0.ps1 版本: 1.8.0  (AI 电脑维修 U盘 一键制作器 · Windows 端)
+﻿# usb-v1.0.ps1 版本: 1.9.0  (AI 电脑维修 U盘 一键制作器 · Windows 端)
 # =====================================================================
 # 创建日期: 2026-09-12
-# 版本: 1.7.5（code-review 修复——①防误清守卫文案：改过卷标的成品盘引导改回卷标，
+# 版本: 1.9.0（固件库投放：Deploy-FirmwarePack 读 manifest.firmwarePack——ask 默认勾选
+#       下载 ~300MB 离线固件库，增量 sha 比对拷入数据分区 firmware\，失败告警不阻断）
+# 1.7.5（code-review 修复——①防误清守卫文案：改过卷标的成品盘引导改回卷标，
 #       不再推向清盘的「重新制作」；②入口投放同盘 .ai-part 暂存+原子改名（下载中断
 #       不再留半截入口文件））
 # 1.7.4（便携运行时跳拷补漏：Node/OpenClaw/Pi 纳入 bin\*.ver 同版本跳过——
@@ -38,7 +40,7 @@
 #requires -Version 5.1
 
 # ---------------- 全局常量（集中定义，改这里即可） ----------------
-$Script:ScriptVersion   = '1.8.0'
+$Script:ScriptVersion   = '1.9.0'
 $Script:ScriptUrl       = 'https://usb.tokeneff.com/maker/usb-v1.0.ps1'      # 自提权时按版本化 URL 重新下载自身（见下）
 $Script:ManifestUrl     = 'https://usb.tokeneff.com/maker/manifest.json'   # TODO(发布): 迁移到独立 CDN 域名（§2.5.4 故障隔离）
 $Script:MinBaseGB       = 5     # 选盘前基础门槛（P-A A4 两段预检之一）：Ventoy + 1.5GB 维修 ISO + /R:2048 保留 + 余量 ≈ 5GB；
