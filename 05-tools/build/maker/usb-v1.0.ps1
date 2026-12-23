@@ -142,7 +142,7 @@ $Script:Msg = @{
         'fw_skip_old' = 'manifest 未含固件库条目，跳过（旧清单优雅降级）'
         'fw_label' = '离线固件库'
         'fw_fail_dl' = '离线固件库下载/校验失败——只用 ISO 内置固件（不影响制作）'
-        'fw_fail_unpack' = '离线固件库解包失败，跳过（不影响制作）'
+        'fw_fail_copy' = '离线固件库拷入U盘失败（盘满/接触不良），已中止拷入（不影响制作）'
         'fw_done' = '离线固件库已放入 firmware\'
     }
     en = @{
@@ -184,7 +184,7 @@ $Script:Msg = @{
         'fw_skip_old' = 'No firmwarePack entry in manifest, skipped (graceful downgrade)'
         'fw_label' = 'Offline firmware pack'
         'fw_fail_dl' = 'Firmware pack failed - Live uses ISO firmware only (USB OK)'
-        'fw_fail_unpack' = 'Firmware pack extract failed, skipped (USB still OK)'
+        'fw_fail_copy' = 'Firmware copy to USB failed (full/unplugged), aborted (USB still OK)'
         'fw_done' = 'Firmware pack installed to firmware\'
     }
 }
@@ -1369,29 +1369,49 @@ CONFIG_OVERRIDE=1
 }
 
 # 离线固件库（N2，设计 §5.5）：默认勾选推荐组件；失败告警不阻断（降级语义）
+# 审计 C1：Get-FileVerifiedViaBits 是 void（成功不返回、失败 throw），不能 `if (-not …)` 当布尔用
+#          （恒真 → 成功也走失败分支，固件从不落地）——全脚本 12 处兄弟调用点均 try/catch 惯例
+# 审计 I1：$ErrorActionPreference='Stop' 下任何 throw 会杀死整个制作器（违背"不影响制作"），
+#          三段各自 try/catch 降级；缺 tar.exe 的 Win10<1803 先行降级（Expand :493 会 throw）
 function Deploy-FirmwarePack {
     $entry = $manifest.firmwarePack
     if (-not $entry) { Write-Ok (Msg 'fw_skip_old'); return }
+    $haveTar = [bool](Get-Command tar.exe -ErrorAction SilentlyContinue)
+    if (-not $haveTar) { Write-Warn (Msg 'fw_fail_unpack'); return }
     $tmp  = Join-Path $Script:WorkDir 'firmware-pack.tar.gz'
     $xdir = Join-Path $Script:WorkDir 'fwpk'
-    if (-not (Get-FileVerifiedViaBits -Url $entry.url -Dest $tmp -Expected $entry.sha256 -DisplayName (Msg 'fw_label'))) {
+    try {
+        Get-FileVerifiedViaBits -Url $entry.url -Dest $tmp -Expected $entry.sha256 -DisplayName (Msg 'fw_label')
+    } catch {
         Write-Warn (Msg 'fw_fail_dl')   # ——Live 端只用 ISO 内置固件（不影响制作）
         return
     }
     Remove-Item -Recurse -Force $xdir -ErrorAction SilentlyContinue
-    Expand-WithProgress -Archive $tmp -DestDir $xdir -Label (Msg 'fw_label') -Lenient
+    try {
+        Expand-WithProgress -Archive $tmp -DestDir $xdir -Label (Msg 'fw_label') -Lenient
+    } catch {
+        Write-Warn (Msg 'fw_fail_unpack')
+        return
+    }
+    $src = Join-Path $xdir 'firmware-pack'
+    if (-not (Test-Path $src)) { Write-Warn (Msg 'fw_fail_unpack'); return }   # -Lenient 吞个别条目失败：结构缺失兜底
     $dstRoot = Join-Path $Script:UsbRoot 'firmware'
     $changed = 0; $total = 0
-    Get-ChildItem -Recurse -File (Join-Path $xdir 'firmware-pack') |
-        Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
-            $total++
-            $rel = $_.FullName.Substring("$xdir\firmware-pack".Length).TrimStart('\')
-            $dst = Join-Path $dstRoot $rel
-            if ((Test-Path $dst) -and ((Get-FileHash $dst).Hash -eq (Get-FileHash $_.FullName).Hash)) { return }
-            New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
-            Copy-Item $_.FullName $dst -Force
-            $changed++
-        }
+    try {
+        Get-ChildItem -Recurse -File $src |
+            Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+                $total++
+                $rel = $_.FullName.Substring("$xdir\firmware-pack".Length).TrimStart('\')
+                $dst = Join-Path $dstRoot $rel
+                if ((Test-Path $dst) -and ((Get-FileHash $dst).Hash -eq (Get-FileHash $_.FullName).Hash)) { return }
+                New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+                Copy-Item $_.FullName $dst -Force
+                $changed++
+            }
+    } catch {
+        Write-Warn (Msg 'fw_fail_copy')   # 盘满/接触不良：中止拷入，不留半截继续（不影响制作）
+        return
+    }
     Write-Ok ((Msg 'fw_done') + "（更新 $changed/$total 个文件）")
 }
 # 勾选（设计 §5.5 默认勾选）：y/n 默认 Y；ps1 无自动化参数，始终交互（实物 :555 同款模式）

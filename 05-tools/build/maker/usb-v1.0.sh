@@ -154,7 +154,7 @@ _msg_zh() { case "$1" in
   fw_skip_old) printf '%s' 'manifest 未含固件库条目，跳过（旧清单优雅降级）' ;;
   fw_label) printf '%s' '离线固件库' ;;
   fw_fail_dl) printf '%s' '离线固件库下载/校验失败——只用 ISO 内置固件（不影响制作）' ;;
-  fw_fail_unpack) printf '%s' '离线固件库解包失败，跳过（不影响制作）' ;;
+  fw_fail_copy) printf '%s' '离线固件库拷入U盘失败（盘满/接触不良），已中止拷入（不影响制作）' ;;
   fw_done) printf '%s' '离线固件库已放入 firmware/' ;;
   *) printf '%s' "$1" ;;
 esac; }
@@ -216,7 +216,7 @@ _msg_en() { case "$1" in
   fw_skip_old) printf '%s' 'No firmwarePack entry in manifest, skipped (graceful downgrade)' ;;
   fw_label) printf '%s' 'Offline firmware pack' ;;
   fw_fail_dl) printf '%s' 'Firmware pack failed - Live uses ISO firmware only (USB OK)' ;;
-  fw_fail_unpack) printf '%s' 'Firmware pack extract failed, skipped (USB still OK)' ;;
+  fw_fail_copy) printf '%s' 'Firmware copy to USB failed (full/unplugged), aborted (USB still OK)' ;;
   fw_done) printf '%s' 'Firmware pack installed to firmware/' ;;
   *) printf '%s' "$1" ;;
 esac; }
@@ -373,6 +373,21 @@ for c in m.get('components',[]):
     if c.get('name')==sys.argv[1]:
         print(c.get(sys.argv[2],'')); break
 " "$name" "$field" "$MANIFEST_JSON"
+    fi
+}
+json_get_toplevel() {  # $1=顶层键 $2=字段（与 json_get 同款 jq/python3 双路，审计 I3：不硬依赖 jq）
+    local key="$1" field="$2"
+    if command -v jq >/dev/null 2>&1; then
+        jq -r --arg k "$key" --arg f "$field" \
+            '.[$k] | if type=="object" then .[$f] // empty else empty end' \
+            <<<"$MANIFEST_JSON" 2>/dev/null
+    else
+        python3 -c "
+import json,sys
+m=json.loads(sys.argv[3])
+e=m.get(sys.argv[1])
+print(e.get(sys.argv[2],'') if isinstance(e,dict) else '')
+" "$key" "$field" "$MANIFEST_JSON"
     fi
 }
 if command -v jq >/dev/null 2>&1; then
@@ -1250,13 +1265,14 @@ usb_place_file() {  # $1=url $2=目标绝对路径
 
 # 离线固件库（N2，设计 §5.5）：默认勾选推荐组件；下载/拷贝失败告警不阻断（降级语义）
 deploy_firmware_pack() {
-    local entry url sha
-    entry=$(jq -er '.firmwarePack | [.url,.sha256] | join(" ")' <<<"$MANIFEST_JSON" 2>/dev/null) || {
-        c_ok "$(msg fw_skip_old)"   # 旧 manifest 无顶层键：优雅降级
+    local url sha
+    # 审计 I3：读键改走 json_get（jq 缺失主机降级 python3），取不到/空对象 → 立即 fw_skip_old，
+    # 不再对空 URL 发起 3 轮重试（旧 jq 写法：无键时 [null,null]|join(" ") 出空串 rc=0 → 卡 6 秒+吓人告警）
+    url=$(json_get_toplevel firmwarePack url); sha=$(json_get_toplevel firmwarePack sha256)
+    if [ -z "$url" ] || [ -z "$sha" ]; then
+        c_ok "$(msg fw_skip_old)"   # 旧 manifest 无顶层键/空条目：优雅降级
         return 0
-    }
-    url=$(printf '%s' "$entry" | awk '{print $1}')
-    sha=$(printf '%s' "$entry" | awk '{print $2}')
+    fi
     local tmp="$CACHE/firmware-pack.tar.gz" xdir="$CACHE/fwpk"
     if ! fetch_verified "$url" "$tmp" "$sha" "$(msg fw_label)"; then
         c_warn "$(msg fw_fail_dl)"   # ——Live 端只用 ISO 内置固件（不影响制作）
@@ -1268,6 +1284,9 @@ deploy_firmware_pack() {
         return 0
     fi
     # 增量拷入：逐文件 sha 比对跳过相同项（不拖慢升级，设计 §5.4）
+    # 审计 I2：拷贝落盘也纳入降级——set -e 下闪存抖动/ENOSPC 的裸 cp/mkdir 会杀整个制作器，
+    # 跳过后续修复入口投放与最终 sync；失败清残文件、告警、return 0（盘上固件不全，Live 端
+    # net-driver-fix 对缺失文件本来就有跳过语义，不影响制作主流程）
     local rel changed=0 total=0
     while IFS= read -r rel; do
         rel="${rel#./}"
@@ -1278,10 +1297,14 @@ deploy_firmware_pack() {
                 = "$(sha256sum "$xdir/firmware-pack/$rel" | cut -d' ' -f1)" ]; then
             continue
         fi
-        mkdir -p "$MNT/firmware/$(dirname "$rel")"
-        cp "$xdir/firmware-pack/$rel" "$MNT/firmware/$rel"
+        if ! { mkdir -p "$MNT/firmware/$(dirname "$rel")" \
+               && cp "$xdir/firmware-pack/$rel" "$MNT/firmware/$rel"; }; then
+            rm -f "$MNT/firmware/$rel"
+            c_warn "$(msg fw_fail_copy)"
+            return 0
+        fi
         changed=$((changed+1))
-    done < <(find "$xdir/firmware-pack" -type f | sed "s|^$xdir/firmware-pack/||")
+    done < <(find "$xdir/firmware-pack" -type f -printf '%P\n')
     c_ok "$(msg fw_done)（更新 $changed/$total 个文件）"
 }
 # 勾选（设计 §5.5 默认勾选）：y/n 默认 Y；--agents 全自动化不交互（:552 承诺）

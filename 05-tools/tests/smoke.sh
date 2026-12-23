@@ -850,7 +850,9 @@ cat > "$MOCK9/run.sh" <<RUNEOF
 set -uo pipefail
 MANIFEST_JSON='{"firmwarePack":{"url":"https://x/firmware-pack.tar.gz","sha256":"dead","sizeBytes":1}}'
 CACHE="$MOCK9/cache"; MNT="$MOCK9/mnt"
+json_get_toplevel() { case "\$2" in url) printf https://x/firmware-pack.tar.gz;; sha256) printf dead;; esac; }
 fetch_verified() { echo "FETCH-FAIL-CALLED"; return 1; }
+msg() { case "\$1" in fw_*) printf '%s' "\$1-msg";; *) printf '%s' "\$1";; esac; }
 c_ok() { echo "OK \$*"; }
 c_warn() { echo "WARN \$*"; }
 mkdir -p "\$CACHE" "\$MNT"
@@ -861,6 +863,68 @@ OUT9=$(bash "$MOCK9/run.sh" 2>&1); rc9=$?
 [ "$rc9" = 0 ] || { S_MK=0; bad "sh 投放函数下载失败路径 rc≠0（$rc9）——疑似 unbound 变量：$OUT9"; }
 printf '%s' "$OUT9" | grep -q 'WARN' || { S_MK=0; bad "下载失败未告警：$OUT9"; }
 rm -rf "$MOCK9"
+# S2b 行为级（审计 I2）：拷贝中途失败必须 rc=0 只告警——set -e 下裸 cp 会杀整个制作器
+MOCK9B=$(mktemp -d)
+sed -n '/^deploy_firmware_pack()/,/^}/p' "$MAKER/usb-v1.0.sh" > "$MOCK9B/fn.sh"
+mkdir -p "$MOCK9B/src/firmware-pack"; echo A > "$MOCK9B/src/firmware-pack/a.bin"; echo B > "$MOCK9B/src/firmware-pack/b.bin"
+tar -czf "$MOCK9B/pkg.tar.gz" -C "$MOCK9B/src" firmware-pack
+cat > "$MOCK9B/run.sh" <<RUNEOF
+#!/usr/bin/env bash
+set -euo pipefail
+MANIFEST_JSON='{"firmwarePack":{"url":"https://x/p.tar.gz","sha256":"dead","sizeBytes":1}}'
+CACHE="$MOCK9B/cache"; MNT="$MOCK9B/mnt"
+mkdir -p "\$CACHE" "\$MNT"
+json_get_toplevel() { case "\$2" in url) printf https://x/p.tar.gz;; sha256) printf dead;; esac; }
+fetch_verified() { cp "$MOCK9B/pkg.tar.gz" "\$CACHE/firmware-pack.tar.gz"; }   # 下载成功（真 tar.gz）
+msg() { case "\$1" in fw_*) printf '%s' "\$1-msg";; *) printf '%s' "\$1";; esac; }
+cp() { case "\${2:-}" in *b.bin*) return 1;; *) command cp "\$@";; esac; }      # 只让 b.bin 失败（真调用 cp src dst）
+c_ok() { echo "OK \$*"; }
+c_warn() { echo "WARN \$*"; }
+. "$MOCK9B/fn.sh"
+deploy_firmware_pack
+echo "SURVIVED-COPY-FAILURE"
+RUNEOF
+OUT9B=$(bash "$MOCK9B/run.sh" 2>&1); rc9B=$?
+[ "$rc9B" = 0 ] || { S_MK=0; bad "sh 投放函数拷贝失败路径 rc≠0（$rc9B）——set -e 裸 cp 杀脚本：$OUT9B"; }
+printf '%s' "$OUT9B" | grep -q 'WARN' || { S_MK=0; bad "拷贝失败未告警：$OUT9B"; }
+printf '%s' "$OUT9B" | grep -q 'SURVIVED-COPY-FAILURE' || { S_MK=0; bad "拷贝失败后未返回（SURVIVED 缺失）：$OUT9B"; }
+rm -rf "$MOCK9B"
+# S2c 行为级（审计 I3）：旧 manifest（无 firmwarePack 键 / 空对象）必须走 fw_skip_old，
+# 不得对空 URL 发起 fetch（旧行为：jq 空输出 rc=0 → url="" → curl 3 次重试卡 6 秒+吓人告警）
+MOCK9C=$(mktemp -d)
+sed -n '/^deploy_firmware_pack()/,/^}/p' "$MAKER/usb-v1.0.sh" > "$MOCK9C/fn.sh"
+for FIX in '{"other":1}' '{"firmwarePack":{}}'; do
+  cat > "$MOCK9C/run.sh" <<RUNEOF
+#!/usr/bin/env bash
+set -uo pipefail
+MANIFEST_JSON='$FIX'
+CACHE="$MOCK9C/cache"; MNT="$MOCK9C/mnt"
+fetch_verified() { echo "FETCH-MUST-NOT-RUN"; return 1; }
+json_get() { :; }                                   # jq 缺失主机也须降级（不得依赖 jq 存在）
+json_get_toplevel() { :; }
+msg() { case "\$1" in fw_*) printf '%s' "\$1-msg";; *) printf '%s' "\$1";; esac; }
+c_ok() { echo "OK \$*"; }
+c_warn() { echo "WARN \$*"; }
+mkdir -p "\$CACHE" "\$MNT"
+. "$MOCK9C/fn.sh"
+deploy_firmware_pack
+RUNEOF
+  OUT9C=$(bash "$MOCK9C/run.sh" 2>&1)
+  printf '%s' "$OUT9C" | grep -q 'FETCH-MUST-NOT-RUN' && { S_MK=0; bad "旧 manifest($FIX) 仍发起下载（空 URL 未降级）：$OUT9C"; }
+  printf '%s' "$OUT9C" | grep -q 'OK' || { S_MK=0; bad "旧 manifest($FIX) 未输出 fw_skip_old 降级消息：$OUT9C"; }
+done
+rm -rf "$MOCK9C"
+# S2d 结构级（审计 C1/I1，ps1 侧无 PowerShell 运行时故用结构断言）：
+#   ①死模式必须绝迹：Get-FileVerifiedViaBits 是 void 函数（成功不返回、失败 throw），
+#     `if (-not (Get-FileVerifiedViaBits …))` 恒真 → 成功也走失败分支，Windows 端功能整体无效
+#   ②Deploy-FirmwarePack 全函数体须 try/catch 包裹（EAP=Stop 下任何失败不得杀制作器）
+#   ③解包前须 haveTar 守卫（兄弟调用点 :1550 惯例；缺 tar.exe 的 Win10<1803 直接 throw）
+PS1TXT=$(cat "$MAKER/usb-v1.0.ps1")
+printf '%s' "$PS1TXT" | grep -q 'if (-not (Get-FileVerifiedViaBits' && { S_MK=0; bad "ps1 C1 死模式：Get-FileVerifiedViaBits（void）被当布尔用——成功也走失败分支"; }
+PS1FN=$(printf '%s' "$PS1TXT" | awk '/^function Deploy-FirmwarePack/,/^}/')
+[ -n "$PS1FN" ] || { S_MK=0; bad "ps1 侧未找到 Deploy-FirmwarePack 函数体"; }
+printf '%s' "$PS1FN" | grep -q 'try {' || { S_MK=0; bad "ps1 I1：Deploy-FirmwarePack 无 try/catch——EAP=Stop 下失败杀整个制作器"; }
+printf '%s' "$PS1FN" | grep -qE '\$haveTar' || { S_MK=0; bad "ps1 I1：Deploy-FirmwarePack 缺 haveTar 守卫——缺 tar.exe 的老 Win10 会 throw"; }
 # manifest 顶层键约定：含 firmwarePack 时 url/sha256/sizeBytes 非空（T12 填实物；缺键=旧版不红）
 python3 - "$MAKER/manifest.json" <<'PYCHK' || { S_MK=0; bad "manifest.firmwarePack 钉值不全"; }
 import json,sys
