@@ -138,12 +138,12 @@ $Script:Msg = @{
         'mkr_ver' = '  脚本版本: '
         'mkr_site' = '  官方发布页: https://tokeneff.com/usb'
         'mkr_tip1' = '提示: 首行注释含版本号，可与官网 SHA256 / 变更日志核对。'
-        'fw_ask' = '下载离线固件库（约300MB，新网卡脱困用）？[Y/n]'
+        'fw_ask' = '下载离线固件库（下载约116MB，占盘约300MB，新网卡脱困用）？[Y/n]'
         'fw_skip_old' = 'manifest 未含固件库条目，跳过（旧清单优雅降级）'
         'fw_label' = '离线固件库'
         'fw_fail_dl' = '离线固件库下载/校验失败——只用 ISO 内置固件（不影响制作）'
         'fw_fail_copy' = '离线固件库拷入U盘失败（盘满/接触不良），已中止拷入（不影响制作）'
-        'fw_done' = '离线固件库已放入 firmware\'
+        'fw_done' = '离线固件库已放入 firmware\（更新 {0} 个文件）'
     }
     en = @{
         'lbl_warn' = 'WARN'
@@ -180,12 +180,12 @@ $Script:Msg = @{
         'mkr_ver' = '  Script version: '
         'mkr_site' = '  Official site: https://tokeneff.com/usb'
         'mkr_tip1' = 'Tip: first comment line holds the version; check site SHA256 / changelog.'
-        'fw_ask' = 'Download offline firmware pack (~300MB, rescues new Wi-Fi)? [Y/n]'
+        'fw_ask' = 'Download firmware pack (116MB dl, 300MB on USB, for new Wi-Fi)? [Y/n]'
         'fw_skip_old' = 'No firmwarePack entry in manifest, skipped (graceful downgrade)'
         'fw_label' = 'Offline firmware pack'
         'fw_fail_dl' = 'Firmware pack failed - Live uses ISO firmware only (USB OK)'
         'fw_fail_copy' = 'Firmware copy to USB failed (full/unplugged), aborted (USB still OK)'
-        'fw_done' = 'Firmware pack installed to firmware\'
+        'fw_done' = 'Firmware pack installed to firmware\ ({0} files updated)'
     }
 }
 
@@ -865,6 +865,7 @@ $DebianGB     = [math]::Round(0.65, 2)   # ~650MB
 $winIsoEstGB = 5.6
 $codexEstGB  = [math]::Round($codexComponent.sizeBytes / 1GB, 2)
 if ($codexEstGB -le 0) { $codexEstGB = 0.34 }   # 兜底估算（官方 codex.exe ~334MB）
+$fwEstGB = 0.3   # 固件库 ~116MB 下载 / ~263MB 落盘（审计 M6）
 # P-B：OpenClaw/Pi/Node 估算（manifest 尺寸为下载压缩体积，落盘后约 ×2.3；容量预算按解压后估算，另见 §4.0-0）
 $openclawEstGB = [math]::Round(($openclawComponent.sizeBytes / 1GB) * 2.3, 2); if ($openclawEstGB -le 0) { $openclawEstGB = 0.38 }
 $piEstGB       = [math]::Round(($piComponent.sizeBytes / 1GB) * 2.3, 2);       if ($piEstGB -le 0)       { $piEstGB = 0.09 }
@@ -929,6 +930,7 @@ while ($true) {
     if ($wantPi)       { $needGB += $piEstGB }
     if ($wantNode)     { $needGB += $nodeEstGB }
     if ($wantDebian)   { $needGB += $DebianGB }
+    $needGB += $fwEstGB   # 固件库默认勾选（审计 M6；取消项不列——联网脱困核心）
     $needGB = [math]::Round($needGB, 1)
     if ($needGB -le $sizeGB) { break }
 
@@ -1412,10 +1414,11 @@ function Deploy-FirmwarePack {
         Write-Warn (Msg 'fw_fail_copy')   # 盘满/接触不良：中止拷入，不留半截继续（不影响制作）
         return
     }
-    Write-Ok ((Msg 'fw_done') + "（更新 $changed/$total 个文件）")
+    Remove-Item -Recurse -Force $xdir -ErrorAction SilentlyContinue   # 清解压树（审计 M1）
+    Write-Ok ((Msg 'fw_done') -f "$changed/$total")
 }
 # 勾选（设计 §5.5 默认勾选）：y/n 默认 Y；ps1 无自动化参数，始终交互（实物 :555 同款模式）
-$ans = Read-Host (Msg 'fw_ask')
+$ans = (Read-Host (Msg 'fw_ask')).Trim()
 if ($ans -notin 'n','N') { Deploy-FirmwarePack }
 
 # 场景③ 在线维修入口（与 sh 侧投放清单一致：repair-on-windows.bat/.ps1 + AI-Workstation.bat

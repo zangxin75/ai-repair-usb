@@ -150,12 +150,12 @@ _msg_zh() { case "$1" in
   mkr_tip1) printf '%s' '提示: 首行注释含版本号，可与官网 SHA256 / 变更日志核对。' ;;
   mkr_tip2) printf '%s' '注意: Linux 端不含 Windows 镜像；' ;;
   mkr_tip3) printf '%s' '      制作完成后请从微软官网下载，手动拷入 U盘 ISO 目录。' ;;
-  fw_ask) printf '%s' '下载离线固件库（约300MB，新网卡脱困用）？[Y/n] ' ;;
+  fw_ask) printf '%s' '下载离线固件库（下载约116MB，占盘约300MB，新网卡脱困用）？[Y/n] ' ;;
   fw_skip_old) printf '%s' 'manifest 未含固件库条目，跳过（旧清单优雅降级）' ;;
   fw_label) printf '%s' '离线固件库' ;;
   fw_fail_dl) printf '%s' '离线固件库下载/校验失败——只用 ISO 内置固件（不影响制作）' ;;
   fw_fail_copy) printf '%s' '离线固件库拷入U盘失败（盘满/接触不良），已中止拷入（不影响制作）' ;;
-  fw_done) printf '%s' '离线固件库已放入 firmware/' ;;
+  fw_done) printf '%s' '离线固件库已放入 firmware/（更新 {0} 个文件）' ;;
   *) printf '%s' "$1" ;;
 esac; }
 _msg_en() { case "$1" in
@@ -212,12 +212,12 @@ _msg_en() { case "$1" in
   mkr_tip1) printf '%s' 'Tip: first comment line has the version; check the site SHA256 / changelog.' ;;
   mkr_tip2) printf '%s' 'Note: Windows images are NOT downloaded on Linux;' ;;
   mkr_tip3) printf '%s' '      then download from microsoft.com and copy into the USB ISO folder.' ;;
-  fw_ask) printf '%s' 'Download offline firmware pack (~300MB, rescues newest Wi-Fi cards)? [Y/n] ' ;;
+  fw_ask) printf '%s' 'Download firmware pack (116MB dl, 300MB on USB, for new Wi-Fi)? [Y/n] ' ;;
   fw_skip_old) printf '%s' 'No firmwarePack entry in manifest, skipped (graceful downgrade)' ;;
   fw_label) printf '%s' 'Offline firmware pack' ;;
   fw_fail_dl) printf '%s' 'Firmware pack failed - Live uses ISO firmware only (USB OK)' ;;
   fw_fail_copy) printf '%s' 'Firmware copy to USB failed (full/unplugged), aborted (USB still OK)' ;;
-  fw_done) printf '%s' 'Firmware pack installed to firmware/' ;;
+  fw_done) printf '%s' 'Firmware pack installed to firmware/ ({0} files updated)' ;;
   *) printf '%s' "$1" ;;
 esac; }
 # <<< 消息表 <<<
@@ -541,6 +541,7 @@ DEBIAN_GB=1     # ~650MB，取整 1GB 余量
 CODEX_GB=1      # ~334MB，取整 1GB 余量
 OC_GB=1         # ~154MB 下载 / ~380MB 落盘，取整 1GB 余量
 PI_GB=1         # ~33MB 下载 / ~90MB 落盘，取整 1GB 余量
+FW_GB=1         # 固件库 ~116MB 下载 / ~263MB 落盘，取整 1GB 余量（与勾选语义一致保守计入）
 NODE_GB=1       # ~36MB zip / ~110MB 落盘，取整 1GB 余量
 
 if [ "$UPGRADE_MODE" = "1" ] && [ -z "$AGENTS_ARG" ]; then
@@ -622,6 +623,7 @@ NEED_GB=$((MIN_BASE_GB))
 [ "$WANT_PI" = "1" ] && NEED_GB=$((NEED_GB + PI_GB))
 [ "$WANT_NODE" = "1" ] && NEED_GB=$((NEED_GB + NODE_GB))
 [ "$WANT_DEBIAN" = "1" ] && NEED_GB=$((NEED_GB + DEBIAN_GB))
+NEED_GB=$((NEED_GB + FW_GB))   # 固件库默认勾选（审计 M6；取消项不列——它正是联网脱困核心）
 # Windows 镜像需手动拷入（Linux 端不下载），此处不叠加 WinISO 体积
 if [ "$NEED_GB" -gt "$SIZE_GB" ]; then
     c_warn "勾选后预计需要约 ${NEED_GB}GB，所选 U盘（约 ${SIZE_GB}GB）可能不足。建议取消（按优先级）："
@@ -1305,7 +1307,8 @@ deploy_firmware_pack() {
         fi
         changed=$((changed+1))
     done < <(find "$xdir/firmware-pack" -type f -printf '%P\n')
-    c_ok "$(msg fw_done)（更新 $changed/$total 个文件）"
+    rm -rf "$xdir"   # 清 ~260MB 解压树（tar.gz 留 $CACHE，受既有 30 天 GC；审计 M1）
+    c_ok "$(printf '$(msg fw_done)' "$changed/$total")"
 }
 # 勾选（设计 §5.5 默认勾选）：y/n 默认 Y；--agents 全自动化不交互（:552 承诺）
 # ⚠️ 必须用实物 ask()（:236）而非裸 read——权威安装路径是 curl|sudo bash（index.html:41），

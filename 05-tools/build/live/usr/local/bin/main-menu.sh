@@ -53,6 +53,14 @@ while true; do
         6) exec claude ;;
         7) wiz_rc=0; net-wizard.sh || wiz_rc=$?
            [[ $wiz_rc -eq 10 ]] && exec offline-menu.sh   # 通用规则：10 一律进离线菜单
-           ;;                                            # 0/130：回主菜单
+           # 0=向导报成功 → 重跑五级诊断确认（对齐 welcome/offline-menu 契约，终审 M7）；130=回菜单
+           if [[ $wiz_rc -eq 0 ]]; then
+               if check-network.sh >/dev/null 2>&1; then
+                   whiptail --msgbox "网络已连通。" 8 50 || true
+               else
+                   whiptail --msgbox "向导已完成，但网络检查未通过。\n可回主菜单用「7 网络设置」重试。" 10 58 || true
+               fi
+           fi
+           ;;
     esac
 done

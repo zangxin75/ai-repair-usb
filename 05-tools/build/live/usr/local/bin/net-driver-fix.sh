@@ -16,7 +16,7 @@ LOG="${NET_BRINGUP_LOG:-/mnt/ventoy/config/logs/net-bringup.log}"
 
 show_help() {
     cat <<'EOF'
-用法: net-driver-fix.sh [--auto] [--ver-le A B]
+用法: net-driver-fix.sh [--ver-le A B]
 扫描未驱动网卡并尝试用 U盘 固件库离线修复；全程中文，结果写 net-bringup.log。
 无参数即全流程；退出码恒 0（尽力而为，成败由调用方重扫接口判定）。
 EOF

@@ -65,13 +65,14 @@ fail_reason() {  # $1=nmcli stderr 文本，stdout=中文一行 + 下一步建�
 # ---------- WiFi 分支 ----------
 wifi_connect_one() {  # $1=SSID $2=密码（空=开放网络），stdout 不用；返回 0 成功
     local ssid="$1" pw="$2" err
+    # timeout 包裹：坏路由/弱信号下 nmcli 自身超时可达 90s+，向导会假死（终审 M1）
     if [ -n "$pw" ]; then
-        err=$(nmcli dev wifi connect "$ssid" password "$pw" 2>&1 >/dev/null) || {
+        err=$(timeout "$WPA_WAIT" nmcli dev wifi connect "$ssid" password "$pw" 2>&1 >/dev/null) || {
             echo "    $(fail_reason "$err")"
             return 1
         }
     else
-        err=$(nmcli dev wifi connect "$ssid" 2>&1 >/dev/null) || {
+        err=$(timeout "$WPA_WAIT" nmcli dev wifi connect "$ssid" 2>&1 >/dev/null) || {
             echo "    $(fail_reason "$err")"
             return 1
         }
@@ -90,8 +91,10 @@ wifi_branch() {
             [ -z "$line" ] && continue
             n=$((n+1)); [ "$n" -gt 10 ] && break
             lines+=("$n" "$line")
+        # -t 冒号格式下 SSID 含冒号会被转义（\:），从左切分会错位（终审 M2）——
+        # 占位符护住转义冒号后从右取 SIGNAL/SECURITY 末两列，SSID=剩余头部
         done < <(nmcli -t -f SSID,SIGNAL,SECURITY dev wifi list 2>/dev/null | \
-                 awk -F: 'NF>=3 {sig=$2; sec=$3; ssid=$1; gsub(/\\:/,":",ssid); printf "%s [%s%%] %s\n", ssid, sig, sec}')
+                 awk -F: 'NF>=3 {s=$0; gsub(/\\:/,"\x01",s); n=split(s,a,":"); sec=a[n]; sig=a[n-1]; ssid=s; sub(/:[^:]*:[^:]*$/,"",ssid); gsub(/\x01/,":",ssid); printf "%s [%s%%] %s\n", ssid, sig, sec}')
         if [ "$n" -eq 0 ]; then
             wiz --msgbox "未扫描到 WiFi。\n可尝试：靠近路由器 / 检查路由器是否开启 / 改用手机共享网络。" 10 62 || true
             return 130
@@ -150,11 +153,10 @@ wifi_branch() {
 usb_tether_branch() {
     wiz --msgbox "安卓手机：
 1. 用数据线连接手机与电脑
-2. 手机上打开「设置 → 个人热点 → USB 网络共享」
-
-苹果手机：
+2. 手机上打开「设置 → 个人热点 → USB 网络共享」" 10 62 || return 130
+    wiz --msgbox "苹果手机：
 1. 打开「个人热点」
-2. 用数据线连接，在手机上点「信任」" 14 62 || return 130
+2. 用数据线连接，在手机上点「信任」" 10 62 || return 130
     wiz --msgbox "完成后按回车，开始等待网络就绪（最长 ${POLL_IFACE} 秒）。" 8 60 || return 130
     # 轮询等新网卡出现（usb0/usb1/enx… 常见命名；ip -brief 输出格式：名字 状态 MAC 旗标）
     local i
