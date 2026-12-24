@@ -1,6 +1,6 @@
 {
   "_comment": "AI 电脑维修 U盘 一键制作器 · 组件清单（S5 web 首次制作流程定稿版）。发布流程每次发布重写本文件；安装器启动时总是拉取最新 manifest —— 组件升级 = 改本文件，无需改安装器（方案 §2.5.4）。托管: usb.tokeneff.com/maker/（与主站分域，故障隔离）。v0.1 阶段 ventoy/winpe/memtest 仍为占位（K0 实测/P4.5 构建后填充），ai-repair-live 为真实可下载产物。",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "generated": "2026-12-24",
   "launcher": {
     "version": "0.6.0",
@@ -75,12 +75,12 @@
     },
     {
       "name": "ai-repair-live",
-      "filename": "AI-Repair-Live-v0.6-20261221.iso",
-      "url": "https://usb.tokeneff.com/downloads/AI-Repair-Live-v0.6-20261221.iso",
+      "filename": "AI-Repair-Live-v0.7-20261224.iso",
+      "url": "https://usb.tokeneff.com/downloads/AI-Repair-Live-v0.7-20261224.iso",
       "sizeBytes": 1557233664,
-      "sha256": "8a4fef0cfd1142f7d062a39bd70bb61372564fe2bedbb0ee9c4906b3bbfbfdef",
+      "sha256": "badd7838924c114744b11df482c87706f8a9a1bf1869ab0d9948184fea6ee6cc",
       "required": true,
-      "notes": "本项目自产定制 Debian 12 Live ISO（backports 内核 6.12 + 离线固件库 + 中文配网向导，v0.6 修复固件路径/DBDF 域/负钉）"
+      "notes": "本项目自产定制 Debian 12 Live ISO（backports 内核 6.12 + 离线固件库 + 中文配网向导；v0.7 修复 WPA 超时/SSID 冒号/向导拆屏/选7确认）"
     },
     {
       "name": "winpe",
